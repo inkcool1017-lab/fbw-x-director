@@ -38,11 +38,15 @@ jobs:
 
       - name: Native self test
         shell: pwsh
-        run: ./build/"FBW-X Director.exe" --self-test --data ci-selftest --report self-test.json --report-dir ci-reports
+        run: |
+          $p = Start-Process -FilePath "./build/FBW-X Director.exe" -ArgumentList "--self-test","--data","ci-selftest","--report","self-test.json","--report-dir","ci-reports" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "self test exit $($p.ExitCode)" }
 
       - name: Updater test
         shell: pwsh
-        run: ./build/"FBW-X Director.exe" --updater-test --data ci-updater --report updater.json
+        run: |
+          $p = Start-Process -FilePath "./build/FBW-X Director.exe" -ArgumentList "--updater-test","--data","ci-updater","--report","updater.json" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "updater test exit $($p.ExitCode)" }
 
       - name: Upload reports
         if: always()
