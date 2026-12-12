@@ -1,9 +1,8 @@
-```markdown
 [中文](README.md) | English
 
 # FBW-X Director
 
-**Local-first AI Film Production OS · 本地优先的 AI 影视制作操作系统**
+**Local-first AI Film Production OS**
 
 <p align="center">
   <img src="docs/assets/cover.svg" alt="FBW-X Director" width="820" />
@@ -315,4 +314,3 @@ When distributing modified versions over a network, corresponding source code mu
 - Security policy: [SECURITY.md](SECURITY.md)
 - Documentation index: [docs/](docs/)
 - Releases page: https://github.com/inkcool1017-lab/fbw-x-director/releases
-```
