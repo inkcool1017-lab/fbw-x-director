@@ -1,4 +1,6 @@
-# FBW-X Director
+﻿# FBW-X Director
+
+[中文](README.md) | [English](README.en.md)
 
 **Local-first AI film director workbench for Windows.**
 
@@ -224,3 +226,4 @@ fbw-x-director/
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 - 安全问题：[SECURITY.md](SECURITY.md)
 - 文档索引：[docs/](docs/)
+
