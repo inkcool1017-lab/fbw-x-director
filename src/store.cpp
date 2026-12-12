@@ -1,4 +1,4 @@
-#include "store.h"
+﻿#include "store.h"
 #include "documents.h"
 #include "image-production.h"
 #include "access.h"
@@ -314,6 +314,28 @@ Object Store::get(const QString &id) const {
     }
     project["reviews"] = reviews;
     return project;
+}
+void Store::deleteProject(const QString &id) {
+    require(!id.isEmpty() && !get(id).isEmpty(), "项目不存在或已删除");
+    QStringList files;
+    for (const auto &value : media(id)) {
+        const auto file = value.toObject()["file"].toString();
+        if (!file.isEmpty()) files.append(file);
+    }
+    query("BEGIN IMMEDIATE");
+    try {
+        query("DELETE FROM history WHERE project=?", {id});
+        query("DELETE FROM media WHERE project=?", {id});
+        query("DELETE FROM jobs WHERE project=?", {id});
+        query("DELETE FROM canvases WHERE project=?", {id});
+        query("DELETE FROM projects WHERE id=?", {id});
+        query("DELETE FROM settings WHERE name LIKE ?", {QString("%" + id + "%")});
+        query("COMMIT");
+    } catch (...) {
+        query("ROLLBACK");
+        throw;
+    }
+    for (const auto &file : files) QFile::remove(directory_ + "/media/" + validFile(file));
 }
 Object Store::getRevision(const QString &id, int revision) const {
     auto q = query("SELECT body FROM history WHERE project=? AND revision=?", {id, revision});
@@ -1856,3 +1878,4 @@ QString Rules::wanSkill() const {
         return QString::fromUtf8(readBytes(root_ + "/references/wan3-official.md"));
     return QString::fromUtf8(readBytes(QCoreApplication::applicationDirPath() + "/rules/wan3-pe/SKILL.md"));
 }
+

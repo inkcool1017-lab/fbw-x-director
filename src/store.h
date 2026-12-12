@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <QtCore>
 #include <QtSql>
 #include <stdexcept>
@@ -45,6 +45,7 @@ class Store {
     static bool canRebaseDirection(const Object &before, const Object &current);
     static bool canRebaseShotPrompt(const Object &before, const Object &current, const QString &shotId);
     Object create(const QString &title, const QString &source = {});
+    void deleteProject(const QString &id);
     Object save(const QString &id, int revision, const Object &patch, const QString &note,
                 bool agent = false, const QString &draftKey = {}, int draftRevision = -1);
     Object directionDraft(const QString &project, const QString &draftId) const;
@@ -143,3 +144,4 @@ class Rules {
     Object bundle_;
     bool localBundle_ = false;
 };
+
