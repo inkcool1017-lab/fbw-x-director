@@ -183,7 +183,7 @@ fbw-x-director/
 - 版本：**0.13.1**（开发线）
 - 原生自测：**632 项通过，0 失败**
 - 更新器测试：**55 项通过，0 失败**
-- 0.13.0 完整安装包与 29.6 MB 在线更新包已构建
+- 0.13.1 完整安装包（257,619,636 字节）与在线更新包（31,021,922 字节）已发布到 [GitHub Release v0.13.1](https://github.com/inkcool1017-lab/fbw-x-director/releases/tag/v0.13.1)，SHA-256 见 Release 页面与 `docs/`
 - 本机验证：无登录启动、默认线路落库、项目删除
 
 尚未完成的部分写在 [docs/ROADMAP.md](docs/ROADMAP.md)：云端依赖代码的最终清除、干净 Windows 全新安装验收、仓库拆分与发布流程固化。
