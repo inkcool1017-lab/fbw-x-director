@@ -1,4 +1,4 @@
-[中文](README.md) | English
+﻿[中文](README.md) | English
 
 # FBW-X Director
 
@@ -188,7 +188,7 @@ Download from [Releases](https://github.com/inkcool1017-lab/fbw-x-director/relea
 | `FBW-X-Director-0.13.x-Setup.exe` | ~257 MB | Full installation |
 | `FBW-X-Director-0.13.x-Online-Update.exe` | ~31 MB | Update from an existing 0.13.x install |
 
-Current version: **0.13.2**.
+Current version: **0.13.3**.
 
 ### Configure H3
 
@@ -248,7 +248,7 @@ Full instructions: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Quality & Verification
 
-Current release — 0.13.2:
+Current release — 0.13.3:
 
 - Native self-tests: **635 passed, 0 failed**
 - Updater tests: **55 passed, 0 failed**
@@ -264,7 +264,7 @@ Acceptance report:
 
 ## Project Status
 
-- Version: **0.13.2**
+- Version: **0.13.3**
 - Mainline: Local-first BYOK
 - Legacy login version: 0.12.x, continuing standalone service
 - Next phase: 0.13.3 — local-mode agent routing, video BYOK, audio and editing loop closure
