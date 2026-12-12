@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "local-provider.h"
 #include <QtWidgets>
@@ -16,7 +16,7 @@ class ProviderSettingsDialog final : public QDialog {
     QLineEdit *name_ = nullptr;
     QComboBox *protocol_ = nullptr;
     QLineEdit *baseUrl_ = nullptr;
-    QLineEdit *model_ = nullptr;
+    QComboBox *model_ = nullptr;
     QComboBox *output_ = nullptr;
     QLineEdit *ratios_ = nullptr;
     QLineEdit *sizes_ = nullptr;

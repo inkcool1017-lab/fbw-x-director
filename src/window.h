@@ -3,7 +3,6 @@
 #include "agent-workbench.h"
 #include "engine.h"
 #include "canvas.h"
-#include "startup.h"
 #include "updater.h"
 #include <QtMultimedia>
 #include <QtMultimediaWidgets>
@@ -82,7 +81,6 @@ class Window : public QMainWindow {
     void runArchiveTests(const QString &directory);
     void startStartup();
     void startUpdateChecks();
-    void runStartupTests(const QString &directory, const QString &issuer = {});
 
   protected:
     void closeEvent(QCloseEvent *event) override;
@@ -133,7 +131,7 @@ class Window : public QMainWindow {
     quint64 directorConfigRequest_ = 0;
     QSet<QString> budgetFailureNotified_;
     bool startupLocked_ = false;
-    StartupLogin *startupLogin_ = nullptr;
+    bool startupEntranceWired_ = false;
     double clock_ = 0;
     Array attachments_;
     Object composerReference_;
@@ -200,6 +198,7 @@ class Window : public QMainWindow {
     void guard(const std::function<void()> &action);
     void error(const QString &message);
     void newProject();
+    void deleteCurrentProject();
     void findProjectContent();
     void openProjectPalette();
     void revealProjectCard(const QString &kind, const QString &id);
@@ -254,3 +253,4 @@ class Window : public QMainWindow {
     QWidget *section(const QString &title);
 };
 int runSelfTests(const QString &appRoot, const QString &skillRoot, const QString &report);
+

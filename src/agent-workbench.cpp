@@ -1,4 +1,4 @@
-﻿#include "agent-workbench.h"
+#include "agent-workbench.h"
 #include "cloud.h"
 #include <QtWidgets>
 #include <QLocalServer>
@@ -221,7 +221,10 @@ struct AgentWorkbench::State {
             socket->setProperty("submitted", true); timer->stop();
             if (cloud.accountScope() != owner) { socket->write("401\n{}"); socket->disconnectFromServer(); return; }
             QNetworkReply *response = nullptr;
-            try { response = cloud.streamAgentMessage(buffer->mid(split + 1), id.toLatin1()); }
+            try {
+                if (cloud.isLocalMode()) throw Failure("本地模式不提供共享代理服务，导演对话走模型线路");
+                response = cloud.streamAgentMessage(buffer->mid(split + 1), id.toLatin1());
+            }
             catch (...) { socket->write("503\n{}"); socket->disconnectFromServer(); return; }
             buffer->clear(); ++inFlight;
             QObject::connect(response, &QObject::destroyed, run, [this] { --inFlight; });

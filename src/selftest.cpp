@@ -1,4 +1,4 @@
-﻿#include "window.h"
+#include "window.h"
 #include "support-report.h"
 #include "billing.h"
 #include "project-budget.h"

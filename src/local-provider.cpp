@@ -1,4 +1,4 @@
-﻿#include "local-provider.h"
+#include "local-provider.h"
 
 #include "access.h"
 #include <QJsonArray>
@@ -12,7 +12,7 @@ namespace {
 constexpr auto providersSetting = "local-providers";
 constexpr auto keysSetting = "local-provider-keys";
 const QStringList protocols{
-    "openai-chat", "anthropic-messages", "openai-images", "json-media", "kie-images", "local-http", "comfyui", "ollama", "lmstudio"};
+    "openai-chat", "anthropic-messages", "openai-images", "json-media", "kie-images", "local-http", "comfyui", "ollama", "lmstudio", "wan3", "seedance"};
 const QStringList outputs{"image", "video", "chat"};
 
 QString cleanText(const QString &value, int maximum) {
@@ -200,6 +200,8 @@ Object catalog(Store &store) {
 }
 
 Object llmProfile(Store &store) {
+    const auto preferred = store.setting("director-default-provider")["id"].toString();
+    Object fallback;
     for (const auto &entry : load(store)) {
         bool ok = false;
         const auto item = Provider::fromJson(entry.toObject(), &ok);
@@ -209,10 +211,13 @@ Object llmProfile(Store &store) {
         const auto api = item.protocol == "anthropic-messages" ? "anthropic-messages" :
             (item.protocol == "openai-chat" || item.protocol == "ollama" || item.protocol == "lmstudio" ? "openai-completions" : QString());
         if (api.isEmpty()) continue;
-        return Object{{"api", api}, {"base_url", item.baseUrl}, {"model", item.model},
-                      {"api_key", apiKey}, {"name", item.name}, {"provider_id", item.id}};
+        const Object profile{{"api", api}, {"base_url", item.baseUrl}, {"model", item.model},
+                      {"api_key", apiKey}, {"name", item.name}, {"provider_id", item.id},
+                      {"tools", item.tools}};
+        if (item.id == preferred) return profile;
+        if (fallback.isEmpty()) fallback = profile;
     }
-    return {};
+    return fallback;
 }
 Array localCatalog(Store &store) {
     Array result;
@@ -280,6 +285,27 @@ Array runTests() {
         need(save(store, items), "线路更新失败");
         const auto loaded = Provider::fromJson(load(store).first().toObject());
         need(loaded.name == "本地 H3", "线路名称未保存");
+    });
+    test("llmProfile 优先默认导演线路，未设默认时回落首个可用线路", [&] {
+        auto items = load(store);
+        auto chatA = Provider::fromJson(seed.first().toObject()).toJson();
+        chatA["id"] = "llm-a"; chatA["name"] = "LLM A"; chatA["protocol"] = "openai-chat";
+        chatA["base_url"] = "https://llm-a.invalid/v1"; chatA["model"] = "model-a";
+        chatA["output"] = "chat"; chatA["modes"] = QJsonArray::fromStringList(QStringList{"text"});
+        auto chatB = chatA;
+        chatB["id"] = "llm-b"; chatB["name"] = "LLM B"; chatB["model"] = "model-b";
+        items.append(chatA); items.append(chatB);
+        need(save(store, items), "保存 chat 线路失败");
+        need(setKey(store, "llm-a", "key-a"), "写入 A 密钥失败");
+        need(setKey(store, "llm-b", "key-b"), "写入 B 密钥失败");
+        need(llmProfile(store)["provider_id"].toString() == "llm-a", "默认 llmProfile 不是首个可用线路");
+        need(llmProfile(store)["tools"].isBool(), "llmProfile 未携带工具能力标记");
+        store.setSetting("director-default-provider", Object{{"id", "llm-b"}});
+        need(llmProfile(store)["provider_id"].toString() == "llm-b", "llmProfile 未跟随默认导演线路");
+        store.setSetting("director-default-provider", Object{{"id", "missing"}});
+        need(llmProfile(store)["provider_id"].toString() == "llm-a", "默认线路缺失时未回落");
+        store.setSetting("director-default-provider", Object{});
+        need(save(store, seed), "恢复默认线路失败");
     });
     test("无效协议与带查询地址被拒绝", [&] {
         auto item = Provider::fromJson(seed.first().toObject()).toJson();

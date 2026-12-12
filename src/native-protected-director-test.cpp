@@ -11,6 +11,7 @@
 #include "production-overview.h"
 #include "documents.h"
 #include "workspace-permissions.h"
+#include "local-provider.h"
 #include <QScopeGuard>
 #include <QtGui/QImage>
 

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "local-provider.h"
 #include "native-protected-http.h"
@@ -25,16 +25,17 @@ Result image(Store &store, const LocalProviders::Provider &provider, const QStri
 Object run(Store &store, Object &job, const Cancel &cancel, const Progress &progress, const Transport &transport = {});
 Object testLocalLlm(const LocalProviders::Provider &provider, const Transport &transport = {});
 Object testComfy(const LocalProviders::Provider &provider, const Transport &transport = {});
+Array comfyModels(const LocalProviders::Provider &provider, const Transport &transport = {});
+Object autoBindWorkflow(const Object &workflow);
+Result video(Store &store, const LocalProviders::Provider &provider, const QString &prompt,
+             const QString &preset, const Array &referenceMedia, const QString &resumeTaskId,
+             const Transport &transport = {});
 QString submitComfy(const LocalProviders::Provider &provider, const Object &workflow, const Transport &transport = {});
 Object bindComfyWorkflow(const Object &workflow, const Object &bindings, const Object &values);
-Result comfyuiImage(Store &store, const LocalProviders::Provider &provider, const QString &prompt, const QString &preset, const Object &workflow, const Object &bindings, const Transport &transport = {});
+Result comfyuiImage(Store &store, const LocalProviders::Provider &provider, const QString &prompt,
+                    const QString &preset, const Object &workflow, const Object &bindings,
+                    const Transport &transport = {});
 Array comfyOutputFiles(const Object &history);
 Array runTests();
 
 } // namespace LocalMedia
-
-
-
-
-
-

@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-build-and-selftest:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch Microsoft.Web.WebView2 SDK
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dependencies/webview2-1.0.2903.40 | Out-Null
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" -OutFile webview2.nupkg
+          Expand-Archive -Path webview2.nupkg -DestinationPath dependencies/webview2-1.0.2903.40 -Force
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        shell: pwsh
+        run: >
+          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DFBWX_WEBVIEW2_DIR="${{ github.workspace }}/dependencies/webview2-1.0.2903.40"
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Native self test
+        shell: pwsh
+        run: ./build/"FBW-X Director.exe" --self-test --data ci-selftest --report self-test.json --report-dir ci-reports
+
+      - name: Updater test
+        shell: pwsh
+        run: ./build/"FBW-X Director.exe" --updater-test --data ci-updater --report updater.json
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            self-test.json
+            updater.json

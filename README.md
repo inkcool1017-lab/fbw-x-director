@@ -98,7 +98,7 @@ FBW-X Director 是一个本地优先的 AI 影视导演工作台。它把项目�
 
 ### 配置 H3 图片
 
-1. 打开导演台，点击顶部 **模型线路**。
+1. 打开导演台，在**档案 / 作品库**页右侧工具栏点击 **模型线路**（与"检查更新""问题报告"同排）。
 2. 新增线路，协议选 `json-media`。
 3. 填写自己的 ZZDH 地址与 API key，模型填 `minimax-h3-image`。
 4. 保存后，媒体目录会出现 `local:<线路ID>`，生成任务会直接走本地直连。
@@ -106,27 +106,24 @@ FBW-X Director 是一个本地优先的 AI 影视导演工作台。它把项目�
 ### 配置 ComfyUI
 
 1. 启动本机 ComfyUI（默认 `http://127.0.0.1:8188`）。
-2. 模型线路 → 新增 → 协议 `comfyui`。
-3. 粘贴 workflow JSON，填写字段绑定，例如：
-
-```json
-{
-  "prompt": "6.inputs.text",
-  "width": "5.inputs.width",
-  "height": "5.inputs.height",
-  "seed": "3.inputs.seed"
-}
-```
-
-4. 点击 **测试连接**，看到 GPU 设备即连接成功。
-5. 保存后在媒体目录选择对应 `local:` 线路生成。
+2. 模型线路 → 新增 → 协议 `comfyui`，填写地址。
+3. 粘贴 workflow JSON，点 **自动绑定字段** 生成 prompt / 尺寸 / seed 绑定（识别 CLIPTextEncode、EmptyLatentImage、KSampler 节点），也可手工微调。
+4. 点 **读取模型列表** 从 `/object_info` 拉取 checkpoint / LoRA 名称填入模型下拉。
+5. 点击 **测试连接**，看到 GPU 设备即连接成功；保存后在媒体目录选择对应 `local:` 线路生成。
 
 ### 配置本地 LLM
 
 1. Ollama：`ollama serve`，模型线路协议选 `ollama`，地址 `http://127.0.0.1:11434`。
 2. LM Studio：启动本地服务，协议选 `lmstudio`，地址通常是 `http://127.0.0.1:1234`。
-3. 不需要 API key；保存后本地 harness 会优先使用这条线路。
-4. 点击 **测试连接** 可读取本地模型列表。
+3. 不需要 API key；点 **读取模型列表** 拉取本地模型并填入模型下拉。
+4. 点 **设为默认导演** 把这条线路设为导演默认选路；未设默认时取第一条可用线路。
+5. 不支持工具调用的线路自动降级为纯文本导演回合。
+
+### 配置视频线路
+
+1. 协议选 `wan3` 或 `seedance`（或 `json-media` 视频），输出选 `video`。
+2. 填地址与 API key；提交 → 轮询 → 下载 → 落媒体库全在本机完成。
+3. 任务中断后重跑会沿原任务编号续查，不重复扣费；失败回执带供应商消息。
 
 ---
 

@@ -1,4 +1,4 @@
-﻿#include "window.h"
+#include "window.h"
 #include "theme.h"
 #include "provider-settings-dialog.h"
 #include "support-report.h"
@@ -1696,6 +1696,10 @@ void Window::buildWorkspace() {
                 refreshProjects();
                 return;
             }
+            if (id == "__delete_project__") {
+                deleteCurrentProject();
+                return;
+            }
             if (leaveEdits()) {
                 loadProject(id);
                 showStage(0);
@@ -1840,6 +1844,7 @@ void Window::refreshProjects() {
     }
     projectPicker_->insertSeparator(projectPicker_->count());
     projectPicker_->addItem("+ 新建项目", "__new_project__");
+    if (!current.isEmpty()) projectPicker_->addItem("- 删除当前项目", "__delete_project__");
     projectPicker_->setCurrentIndex(projectPicker_->findData(current));
 }
 void Window::restoreProjectSelection() {
@@ -1898,6 +1903,38 @@ void Window::loadProject(const QString &id, bool remember) {
     refreshProjects();
     archive_->setProjects(store_.projects(), project_);
     refresh(true);
+}
+void Window::deleteCurrentProject() {
+    const auto id = s(project_, "id");
+    if (id.isEmpty()) return;
+    const auto title = s(project_, "title");
+    int activeJobs = 0;
+    for (const auto &job : store_.jobs(id)) {
+        const auto status = job.toObject()["status"].toString();
+        if (status == "running" || status == "queued") ++activeJobs;
+    }
+    if (activeJobs > 0) {
+        if (QMessageBox::question(this, "删除项目",
+                "「" + title + "」还有 " + QString::number(activeJobs) + " 个运行或排队中的任务，删除会一并丢弃。继续吗？",
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+            return;
+    }
+    if (QMessageBox::question(this, "删除项目",
+            "确定删除「" + title + "」？\n\n项目、媒体、任务与历史版本都会从本机删除，无法恢复。",
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+        return;
+    stopPlayback();
+    store_.deleteProject(id);
+    project_ = {};
+    const auto projects = store_.projects();
+    if (projects.isEmpty())
+        newProject();
+    else
+        loadProject(s(projects.first().toObject(), "id"));
+    refreshProjects();
+    archive_->setProjects(store_.projects(), project_);
+    showStage(0);
+    statusBar()->showMessage("项目已删除：" + title, 8000);
 }
 void Window::newProject() {
     if (startupLocked_) return;
@@ -2005,16 +2042,21 @@ void Window::refreshProductionCatalog(const QString &project) {
     productionCatalogRecoveryStarted_ = true;
     productionCatalogRecoveryFailed_ = false;
     const auto identity = productionContinuationIdentity_;
-    cloud_->request("GET", "/api/desktop/media/catalog", {}, this,
-        [this, project, identity](QJsonValue value, const QString &error, int) {
-            if (identity != productionContinuationIdentity_) return;
-            productionCatalogRecoveryFailed_ = !error.isEmpty() || !value.toObject().value("models").isArray();
-            chatSignature_.clear();
-            guard([&] {
-                reconcileProductionConfirmations(project);
-                if (messages_ && stage_ == 0 && root_->currentWidget() == workspace_) renderChat();
-            });
+    const auto settle = [this, project, identity](const QJsonValue &value, const QString &error) {
+        if (identity != productionContinuationIdentity_) return;
+        productionCatalogRecoveryFailed_ = !error.isEmpty() || !value.toObject().value("models").isArray();
+        chatSignature_.clear();
+        guard([&] {
+            reconcileProductionConfirmations(project);
+            if (messages_ && stage_ == 0 && root_->currentWidget() == workspace_) renderChat();
         });
+    };
+    if (cloud_->isLocalMode()) {
+        settle(Object{{"models", Array{}}}, QString{});
+        return;
+    }
+    cloud_->request("GET", "/api/desktop/media/catalog", {}, this,
+        [settle](QJsonValue value, const QString &error, int) { settle(value, error); });
 }
 
 void Window::refresh(bool force) {
@@ -3264,6 +3306,10 @@ void Window::refreshDirectorConfig(std::function<void(Object, QString)> done) {
             return;
         }
     }
+    if (cloud_->isLocalMode()) {
+        apply(localConfig, localConfig.isEmpty() ? QString("本地模式未配置导演 LLM 线路") : QString{});
+        return;
+    }
     cloud_->request("GET", "/api/desktop/director/config", {}, this,
         [apply, localConfig](QJsonValue value, QString error, int) mutable {
             Object config;
@@ -3392,6 +3438,8 @@ void Window::showUpdates() {
     updater_->showDialog(this);
     updater_->check();
 }
+
+
 
 
 

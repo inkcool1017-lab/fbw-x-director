@@ -1,4 +1,4 @@
-﻿#include "provider-settings-dialog.h"
+#include "provider-settings-dialog.h"
 #include "local-media-adapter.h"
 
 #include <QRegularExpression>
@@ -61,10 +61,13 @@ ProviderSettingsDialog::ProviderSettingsDialog(Store &store, QWidget *parent)
     id_->setPlaceholderText("小写字母、数字、连字符，例如 my-h3");
     name_ = new QLineEdit(this);
     protocol_ = new QComboBox(this);
-    protocol_->addItems({"json-media", "openai-images", "kie-images", "openai-chat", "anthropic-messages", "local-http", "comfyui", "ollama", "lmstudio"});
+    protocol_->addItems({"json-media", "openai-images", "kie-images", "openai-chat", "anthropic-messages", "local-http", "comfyui", "ollama", "lmstudio", "wan3", "seedance"});
     baseUrl_ = new QLineEdit(this);
     baseUrl_->setPlaceholderText("https://供应商地址");
-    model_ = new QLineEdit(this);
+    model_ = new QComboBox(this);
+    model_->setEditable(true);
+    model_->setInsertPolicy(QComboBox::NoInsert);
+    model_->lineEdit()->setPlaceholderText("模型标识，或点“读取模型列表”");
     output_ = new QComboBox(this);
     output_->addItems({"image", "video", "chat"});
     ratios_ = new QLineEdit(this);
@@ -106,10 +109,16 @@ ProviderSettingsDialog::ProviderSettingsDialog(Store &store, QWidget *parent)
 
     auto bottom = new QHBoxLayout;
     bottom->addStretch();
+    auto fetchModels = new QPushButton("读取模型列表", this);
+    auto autoBind = new QPushButton("自动绑定字段", this);
+    auto defaultLlm = new QPushButton("设为默认导演", this);
     auto close = new QPushButton("关闭", this);
     auto test = new QPushButton("测试连接", this);
     auto save = new QPushButton("保存线路", this);
     save->setObjectName("primary");
+    bottom->addWidget(fetchModels);
+    bottom->addWidget(autoBind);
+    bottom->addWidget(defaultLlm);
     bottom->addWidget(test);
     bottom->addWidget(close);
     bottom->addWidget(save);
@@ -139,6 +148,53 @@ ProviderSettingsDialog::ProviderSettingsDialog(Store &store, QWidget *parent)
     connect(save, &QPushButton::clicked, this, &ProviderSettingsDialog::saveAll);
     connect(add, &QPushButton::clicked, this, &ProviderSettingsDialog::addProvider);
     connect(remove, &QPushButton::clicked, this, &ProviderSettingsDialog::removeProvider);
+    connect(fetchModels, &QPushButton::clicked, this, [this] {
+        storeCurrent();
+        if (current_ < 0 || current_ >= providers_.size()) return;
+        bool ok = false;
+        const auto provider = LocalProviders::Provider::fromJson(providers_[current_].toObject(), &ok);
+        if (!ok) { status_->setText("线路配置无效，先保存正确字段。"); return; }
+        try {
+            Array models;
+            if (provider.protocol == "comfyui") models = LocalMedia::comfyModels(provider);
+            else if (provider.protocol == "ollama" || provider.protocol == "lmstudio" || provider.protocol == "openai-chat")
+                models = LocalMedia::testLocalLlm(provider)["models"].toArray();
+            else { status_->setText("该协议没有模型发现接口。"); return; }
+            const auto previous = model_->currentText();
+            model_->clear();
+            for (const auto &entry : models) model_->addItem(entry.toString());
+            if (!previous.isEmpty()) model_->setEditText(previous);
+            status_->setText(QString("读取到 %1 个模型。").arg(models.size()));
+        } catch (const std::exception &error) {
+            status_->setText(QString::fromUtf8(error.what()));
+        }
+    });
+    connect(autoBind, &QPushButton::clicked, this, [this] {
+        storeCurrent();
+        if (current_ < 0 || current_ >= providers_.size()) return;
+        bool ok = false;
+        const auto provider = LocalProviders::Provider::fromJson(providers_[current_].toObject(), &ok);
+        if (!ok) { status_->setText("线路配置无效，先保存正确字段。"); return; }
+        if (provider.protocol != "comfyui") { status_->setText("自动绑定只适用于 ComfyUI 线路。"); return; }
+        const auto workflow = QJsonDocument::fromJson(workflow_->toPlainText().toUtf8()).object();
+        if (workflow.isEmpty()) { status_->setText("先粘贴 ComfyUI workflow JSON。"); return; }
+        const auto bindings = LocalMedia::autoBindWorkflow(workflow);
+        if (bindings.isEmpty()) {
+            status_->setText("没有识别到可绑定节点（需要 CLIPTextEncode / EmptyLatentImage / KSampler）。");
+            return;
+        }
+        bindings_->setPlainText(QString::fromUtf8(json(bindings)));
+        status_->setText(QString("自动绑定完成：%1 个字段，可手工微调后保存。").arg(bindings.size()));
+    });
+    connect(defaultLlm, &QPushButton::clicked, this, [this] {
+        storeCurrent();
+        if (current_ < 0 || current_ >= providers_.size()) return;
+        const auto item = providers_[current_].toObject();
+        const auto id = item["id"].toString();
+        if (item["output"].toString() != "chat") { status_->setText("只有 chat 输出线路能作默认导演。"); return; }
+        store_.setSetting("director-default-provider", Object{{"id", id}});
+        status_->setText("默认导演线路已设为 " + id + "。");
+    });
     connect(list_, &QListWidget::currentRowChanged, this, [this](int row) {
         if (loading_) return;
         storeCurrent();
@@ -198,7 +254,7 @@ void ProviderSettingsDialog::loadCurrent() {
     name_->setText(provider.name);
     protocol_->setCurrentText(provider.protocol);
     baseUrl_->setText(provider.baseUrl);
-    model_->setText(provider.model);
+    model_->setEditText(provider.model);
     output_->setCurrentText(provider.output);
     ratios_->setText(provider.ratios.join(", "));
     sizes_->setText(provider.sizes.join(", "));
@@ -219,7 +275,7 @@ void ProviderSettingsDialog::storeCurrent() {
     item["name"] = name_->text().trimmed();
     item["protocol"] = protocol_->currentText();
     item["base_url"] = baseUrl_->text().trimmed();
-    item["model"] = model_->text().trimmed();
+    item["model"] = model_->lineEdit() ? model_->lineEdit()->text().trimmed() : model_->currentText().trimmed();
     item["output"] = output_->currentText();
     item["modes"] = QJsonArray::fromStringList(QStringList{"text", "image"});
     item["ratios"] = QJsonArray::fromStringList(splitList(ratios_->text()));

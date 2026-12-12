@@ -1,7 +1,6 @@
 #include "billing.h"
 #include "window.h"
 #include "access.h"
-#include "project-budget.h"
 #include <algorithm>
 #include <cmath>
 
@@ -199,7 +198,6 @@ bool Window::billingDetails(const QString &requiredCurrency) {
     if (Access::offlineTest()) dialog.setAttribute(Qt::WA_ShowWithoutActivating);
     auto layout = new QVBoxLayout(&dialog);
     layout->setContentsMargins(24, 24, 24, 20);
-    if (cloud_) layout->addWidget(new ProjectBudgetPanel(*cloud_, project_.value("id").toString(), &dialog, {}, true));
     layout->addWidget(new QLabel("以下为本机已归档任务明细（非服务器全量，可能不含独立审查等记录）", &dialog));
     auto total = new QLabel;
     total->setObjectName("billingTotals");

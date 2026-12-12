@@ -1,4 +1,4 @@
-﻿#include "harness-director-runtime.h"
+#include "harness-director-runtime.h"
 #include "access.h"
 #include "harness-sdk.h"
 
@@ -28,14 +28,15 @@ HarnessDirectorRuntime::HarnessDirectorRuntime(const QString &installation, cons
     const auto profile = home.filePath("profile.json");
     writeBytes(bridge, readBytes(":/director-runtime/harness-bridge.cjs"));
     Object provider;
-    if (!llm.isEmpty()) {
+    if (llm.isEmpty()) {
+        require(Access::offlineTest(), "导演模型未配置：请先在模型线路里配置本地 LLM 线路");
+        provider = Object{{"api", "anthropic-messages"}, {"baseURL", "https://fbwx-bridge.invalid"},
+            {"apiKeyEnv", "FBWX_DIRECTOR_BRIDGE_KEY"}, {"models", Array{Object{{"id", "claude-sonnet-5-5"},
+                {"contextWindow", 256000}, {"maxTokens", 8192}, {"input", Array{"text"}}}}}};
+    } else {
         qputenv("FBWX_DIRECTOR_USER_KEY", llm["api_key"].toString().toUtf8());
         provider = Object{{"api", llm["api"].toString()}, {"baseURL", llm["base_url"].toString()},
             {"apiKeyEnv", "FBWX_DIRECTOR_USER_KEY"}, {"models", Array{Object{{"id", llm["model"].toString()},
-                {"contextWindow", 256000}, {"maxTokens", 8192}, {"input", Array{"text"}}}}}};
-    } else {
-        provider = Object{{"api", "anthropic-messages"}, {"baseURL", "https://fbwx-bridge.invalid"},
-            {"apiKeyEnv", "FBWX_DIRECTOR_BRIDGE_KEY"}, {"models", Array{Object{{"id", "claude-sonnet-5-5"},
                 {"contextWindow", 256000}, {"maxTokens", 8192}, {"input", Array{"text"}}}}}};
     }
     const Object mcp{{"id", "fbwx-native-director"}, {"name", "@deepseek-ai/dsh-mcp-client"},

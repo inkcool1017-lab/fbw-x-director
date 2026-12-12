@@ -1,4 +1,4 @@
-﻿#include "local-media-adapter.h"
+#include "local-media-adapter.h"
 
 #include "access.h"
 #include <QCryptographicHash>
@@ -151,6 +151,127 @@ Result image(Store &store, const LocalProviders::Provider &provider, const QStri
     return result;
 }
 
+Result video(Store &store, const LocalProviders::Provider &provider, const QString &prompt,
+             const QString &preset, const Array &referenceMedia, const QString &resumeTaskId,
+             const Transport &transport) {
+    need(provider.output == "video", "当前线路不是视频线路");
+    const auto key = LocalProviders::key(store, provider.id);
+    need(!key.trimmed().isEmpty(), "请先在模型线路里配置 API key");
+    const auto [size, ratio] = splitPreset(preset);
+    need(provider.sizes.isEmpty() || provider.sizes.contains(size), "当前线路不支持这个规格");
+    need(provider.ratios.isEmpty() || provider.ratios.contains(ratio), "当前线路不支持这个画幅");
+    const auto clamped = LocalProviders::clampPrompt(provider, prompt);
+    need(!clamped.isEmpty(), "生成描述为空");
+    const auto request = transport ? transport : realRequest;
+    const auto base = cleanBase(provider.baseUrl);
+    need(!base.isEmpty(), "模型线路地址无效");
+
+    QString taskId = resumeTaskId.trimmed();
+    QString pollPath;
+    if (taskId.isEmpty()) {
+        if (provider.protocol == "seedance") {
+            Array content{Object{{"type", "text"}, {"text", clamped}}};
+            for (const auto &entry : referenceMedia) {
+                const auto file = store.mediaPath(entry.toString());
+                need(!file.isEmpty(), "参考媒体文件缺失");
+                const auto bytes = readBytes(file);
+                need(!bytes.isEmpty(), "参考媒体文件为空");
+                content.append(Object{{"type", "image_url"},
+                    {"image_url", QString("data:image/jpeg;base64,") + QString::fromLatin1(bytes.toBase64())}});
+            }
+            const auto response = request("POST", QUrl(base + "/contents/generations/tasks"),
+                json(Object{{"model", provider.model}, {"content", content}}), headersFor(provider, key));
+            need(response.status >= 200 && response.status < 300, responseError(response));
+            taskId = QJsonDocument::fromJson(response.body).object()["id"].toString();
+            pollPath = "/contents/generations/tasks/";
+        } else if (provider.protocol == "json-media") {
+            const auto response = request("POST", QUrl(base + "/v8/videos/generations"),
+                json(Object{{"model", provider.model}, {"prompt", clamped},
+                            {"resolution", size}, {"aspect_ratio", ratio}}), headersFor(provider, key));
+            need(response.status >= 200 && response.status < 300, responseError(response));
+            const auto document = QJsonDocument::fromJson(response.body).object();
+            if (document["video_url"].isString() && !document["video_url"].toString().isEmpty()) {
+                const auto download = request("GET", QUrl(document["video_url"].toString()), {}, {});
+                need(download.status >= 200 && download.status < 300 && !download.body.isEmpty(),
+                     "视频下载失败");
+                Result result;
+                result.providerId = provider.id;
+                result.model = provider.model;
+                result.size = size;
+                result.ratio = ratio;
+                result.encoding = "bytes";
+                result.bytes = download.body;
+                result.mime = "video/mp4";
+                result.receipt = Object{{"provider_id", provider.id}, {"model", provider.model},
+                                        {"size", size}, {"ratio", ratio}, {"task_id", QString()}};
+                return result;
+            }
+            taskId = document["task_id"].toString(document["id"].toString());
+            pollPath = "/video/tasks/";
+        } else {
+            need(provider.protocol == "wan3", "当前线路不支持视频协议");
+            Object body{{"model", provider.model}, {"prompt", clamped}};
+            if (!size.isEmpty()) body["resolution"] = size;
+            if (!ratio.isEmpty()) body["aspect_ratio"] = ratio;
+            for (const auto &entry : referenceMedia) {
+                const auto file = store.mediaPath(entry.toString());
+                if (file.isEmpty()) continue;
+                const auto bytes = readBytes(file);
+                if (!bytes.isEmpty()) body["first_frame"] =
+                    QString("data:image/jpeg;base64,") + QString::fromLatin1(bytes.toBase64());
+            }
+            const auto response = request("POST", QUrl(base + "/video/submit"), json(body),
+                                          headersFor(provider, key));
+            need(response.status >= 200 && response.status < 300, responseError(response));
+            const auto document = QJsonDocument::fromJson(response.body).object();
+            taskId = document["task_id"].toString(document["id"].toString());
+            pollPath = "/video/tasks/";
+        }
+        need(!taskId.isEmpty(), "供应商没有返回视频任务编号");
+    } else {
+        pollPath = provider.protocol == "seedance" ? "/contents/generations/tasks/" : "/video/tasks/";
+    }
+
+    QElapsedTimer timer;
+    timer.start();
+    QString videoUrl;
+    while (timer.elapsed() < 600000) {
+        const auto response = request("GET", QUrl(base + pollPath + taskId), {}, {});
+        need(response.status >= 200 && response.status < 300, responseError(response));
+        const auto document = QJsonDocument::fromJson(response.body).object();
+        const auto status = document["status"].toString().toLower();
+        if (status == "succeeded" || status == "success" || status == "completed") {
+            videoUrl = document["video_url"].toString();
+            if (videoUrl.isEmpty())
+                for (const auto &entry : document["content"].toArray()) {
+                    videoUrl = entry.toObject()["video_url"].toString();
+                    if (!videoUrl.isEmpty()) break;
+                }
+            break;
+        }
+        if (status == "failed" || status == "failure" || status == "error") {
+            const auto message = document["message"].toString(document["error"].toString());
+            throw Failure(message.trimmed().isEmpty() ? "视频任务失败" : Access::publicText(message).left(300));
+        }
+        if (transport && timer.elapsed() > 20000) break;
+        if (!transport) QThread::msleep(1500);
+    }
+    need(!videoUrl.isEmpty(), "视频任务超时或没有返回地址");
+    const auto download = request("GET", QUrl(videoUrl), {}, {});
+    need(download.status >= 200 && download.status < 300 && !download.body.isEmpty(), "视频下载失败");
+    Result result;
+    result.providerId = provider.id;
+    result.model = provider.model;
+    result.size = size;
+    result.ratio = ratio;
+    result.encoding = "bytes";
+    result.bytes = download.body;
+    result.mime = "video/mp4";
+    result.receipt = Object{{"provider_id", provider.id}, {"model", provider.model}, {"size", size},
+                            {"ratio", ratio}, {"task_id", taskId}};
+    return result;
+}
+
 Object run(Store &store, Object &job, const Cancel &cancel, const Progress &progress, const Transport &transport) {
     const auto payload = job["payload"].toObject();
     const auto prepared = payload["protected_media"].toObject();
@@ -166,7 +287,12 @@ Object run(Store &store, Object &job, const Cancel &cancel, const Progress &prog
     const auto prompt = prepared["prompt"].toString();
     need(!requestId.isEmpty() && !projectId.isEmpty(), "本地媒体任务缺少项目或编号");
     if (progress) progress("正在提交本地模型线路");
-    auto generated = image(store, route, prompt, preset, "jpeg", transport);
+    const bool videoRoute = route.output == "video";
+    Array referenceMedia;
+    for (const auto &entry : prepared["references"].toArray()) referenceMedia.append(entry.toString());
+    const auto resumeTask = job["video_task_id"].toString();
+    auto generated = videoRoute ? video(store, route, prompt, preset, referenceMedia, resumeTask, transport)
+                                : image(store, route, prompt, preset, "jpeg", transport);
     QByteArray bytes = generated.bytes;
     if (generated.encoding == "url") {
         const auto request = transport ? transport : realRequest;
@@ -179,23 +305,25 @@ Object run(Store &store, Object &job, const Cancel &cancel, const Progress &prog
     const auto sha = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
     QTemporaryDir directory;
     need(directory.isValid(), "无法创建本地生成临时目录");
-    const auto suffix = generated.mime == "image/png" ? ".png" : ".jpg";
+    const auto suffix = videoRoute ? ".mp4" : (generated.mime == "image/png" ? ".png" : ".jpg");
     const auto file = directory.filePath(QStringLiteral("generated") + suffix);
     {
         QFile output(file);
         need(output.open(QIODevice::WriteOnly) && output.write(bytes) == bytes.size(), "本地生成图片写入失败");
     }
     const auto medium = store.ingest(projectId, file,
-        Object{{"kind", "image"}, {"mime", generated.mime}, {"name", "本地生成 · " + route.name}});
+        Object{{"kind", videoRoute ? "video" : "image"}, {"mime", generated.mime}, {"name", "本地生成 · " + route.name}});
     job["submitted"] = true;
     job["external_id"] = requestId;
+    if (videoRoute) job["video_task_id"] = generated.receipt["task_id"].toString();
     job["billing"] = Object{{"state", "local"}, {"settlement", "local"},
                             {"model_name", route.name}, {"credential_owner", "user"}};
     job["protected_media_receipt"] = Object{{"request_id", requestId}, {"status", "completed"},
         {"job", Object{{"state", "completed"}}}};
     store.putJob(job);
-    if (progress) progress("本地模型已生成图片");
-    return Object{{"file", file}, {"sha256", sha}, {"mime", generated.mime}, {"kind", "image"},
+    if (progress) progress(videoRoute ? "本地模型已生成视频" : "本地模型已生成图片");
+    return Object{{"file", file}, {"sha256", sha}, {"mime", generated.mime},
+                  {"kind", videoRoute ? "video" : "image"},
                   {"media_id", medium["id"]}, {"size", double(bytes.size())},
                   {"request_id", requestId}, {"candidate_index", 0},
                   {"etag", "\"local-" + sha.left(16) + "\""},
@@ -297,6 +425,46 @@ Object testComfy(const LocalProviders::Provider &provider, const Transport &tran
     const auto document = QJsonDocument::fromJson(response.body).object();
     need(!document.isEmpty(), "ComfyUI 返回的系统状态无效");
     return document;
+}
+Array comfyModels(const LocalProviders::Provider &provider, const Transport &transport) {
+    const auto request = transport ? transport : realRequest;
+    const auto response = request("GET", QUrl(cleanBase(provider.baseUrl) + "/object_info"), {}, {});
+    need(response.status >= 200 && response.status < 300, "ComfyUI object_info 读取失败");
+    const auto document = QJsonDocument::fromJson(response.body).object();
+    Array models;
+    static const QStringList loaders{"CheckpointLoaderSimple", "CheckpointLoader", "LoraLoader",
+        "LoraLoaderModelOnly", "UNETLoader"};
+    for (const auto &name : loaders) {
+        const auto node = document[name].toObject();
+        if (node.isEmpty()) continue;
+        const auto required = node["input"].toObject()["required"].toObject();
+        for (auto it = required.begin(); it != required.end(); ++it) {
+            const auto spec = it.value().toArray();
+            if (spec.isEmpty()) continue;
+            for (const auto &entry : spec.first().toArray())
+                if (entry.isString() && !models.contains(entry.toString())) models.append(entry.toString());
+        }
+    }
+    return models;
+}
+Object autoBindWorkflow(const Object &workflow) {
+    Object bindings;
+    QString promptNode;
+    for (auto it = workflow.begin(); it != workflow.end(); ++it) {
+        const auto node = it.value().toObject();
+        const auto classType = node["class_type"].toString();
+        const auto inputs = node["inputs"].toObject();
+        if (classType == "EmptyLatentImage" && !bindings.contains("width")) {
+            bindings["width"] = it.key() + ".inputs.width";
+            bindings["height"] = it.key() + ".inputs.height";
+        } else if (classType == "KSampler" && !bindings.contains("seed")) {
+            bindings["seed"] = it.key() + (inputs.contains("noise_seed") ? ".inputs.noise_seed" : ".inputs.seed");
+        } else if (classType == "CLIPTextEncode" && promptNode.isEmpty() && inputs.contains("text")) {
+            promptNode = it.key();
+        }
+    }
+    if (!promptNode.isEmpty()) bindings["prompt"] = promptNode + ".inputs.text";
+    return bindings;
 }
 QString submitComfy(const LocalProviders::Provider &provider, const Object &workflow, const Transport &transport) {
     need(provider.protocol == "comfyui", "当前线路不是 ComfyUI 线路");
@@ -413,6 +581,109 @@ Array runTests() {
         catch (...) { failed = true; }
         need(failed, "无效规格未拒绝");
     });
+    test("ComfyUI workflow 自动绑定识别 prompt、尺寸与 seed 并可回写", [&] {
+        const Object workflow{
+            {"6", Object{{"class_type", "CLIPTextEncode"}, {"inputs", Object{{"text", QString()}}}}},
+            {"5", Object{{"class_type", "EmptyLatentImage"}, {"inputs", Object{{"width", 1024}, {"height", 1024}}}}},
+            {"3", Object{{"class_type", "KSampler"}, {"inputs", Object{{"seed", 1}, {"noise_seed", 1}}}}}};
+        const auto bindings = LocalMedia::autoBindWorkflow(workflow);
+        need(bindings["prompt"].toString() == "6.inputs.text" &&
+            bindings["width"].toString() == "5.inputs.width" &&
+            bindings["height"].toString() == "5.inputs.height" &&
+            bindings["seed"].toString() == "3.inputs.noise_seed",
+            "自动绑定未生成期望字段路径");
+        const auto bound = LocalMedia::bindComfyWorkflow(workflow, bindings,
+            Object{{"prompt", "p"}, {"width", 16}, {"height", 9}, {"seed", 3.0}});
+        need(bound["6"].toObject()["inputs"].toObject()["text"].toString() == "p" &&
+            bound["5"].toObject()["inputs"].toObject()["width"].toInt() == 16 &&
+            bound["3"].toObject()["inputs"].toObject()["noise_seed"].toDouble() == 3.0,
+            "自动绑定路径未回写进 workflow");
+        const auto empty = LocalMedia::autoBindWorkflow(Object{});
+        need(empty.isEmpty(), "空 workflow 不应产生绑定");
+    });
+    test("视频 BYOK：Wan3 提交轮询下载、中断续跑与失败回执", [&] {
+        QTemporaryDir directory;
+        Store store(directory.path());
+        auto items = LocalProviders::defaults();
+        auto item = LocalProviders::Provider::fromJson(items.first().toObject()).toJson();
+        item["id"] = "wan3-fixture";
+        item["name"] = "Wan3 fixture";
+        item["protocol"] = "wan3";
+        item["base_url"] = "https://wan3.invalid";
+        item["model"] = "wan3.0";
+        item["output"] = "video";
+        item["modes"] = QJsonArray::fromStringList(QStringList{"text", "image"});
+        item["sizes"] = QJsonArray::fromStringList(QStringList{"1k"});
+        item["ratios"] = QJsonArray::fromStringList(QStringList{"16:9"});
+        items.append(LocalProviders::Provider::fromJson(item).toJson());
+        auto seedance = item;
+        seedance["id"] = "seedance-fixture";
+        seedance["name"] = "Seedance fixture";
+        seedance["protocol"] = "seedance";
+        items.append(LocalProviders::Provider::fromJson(seedance).toJson());
+        need(LocalProviders::save(store, items), "保存视频线路失败");
+        need(LocalProviders::setKey(store, "wan3-fixture", "wan3-key"), "写入 Wan3 密钥失败");
+        need(LocalProviders::setKey(store, "seedance-fixture", "seedance-key"), "写入 Seedance 密钥失败");
+        const auto provider = LocalProviders::provider(store, "wan3-fixture");
+        const auto seedanceProvider = LocalProviders::provider(store, "seedance-fixture");
+
+        int posts = 0, polls = 0, downloads = 0;
+        Transport transport = [&](const QByteArray &method, const QUrl &url, const QByteArray &,
+                                  const ProtectedDirector::Headers &) {
+            ProtectedDirector::Response response;
+            if (method == "POST") { ++posts; response.status = 200; response.body = QByteArray(R"({"task_id":"task-1"})"); return response; }
+            if (url.path().contains("/tasks/")) {
+                ++polls;
+                response.status = 200;
+                response.body = polls == 1 ? QByteArray(R"({"status":"running"})")
+                                           : QByteArray(R"({"status":"succeeded","video_url":"https://wan3.invalid/v.mp4"})");
+                return response;
+            }
+            ++downloads;
+            response.status = 200;
+            response.body = QByteArray("mp4-bytes");
+            return response;
+        };
+        const auto result = LocalMedia::video(store, provider, "一只猫", "1k-16:9", Array{}, QString(), transport);
+        need(posts == 1 && polls == 2 && downloads == 1 && result.mime == "video/mp4" &&
+            result.receipt["task_id"].toString() == "task-1", "Wan3 视频流程不正确");
+
+        posts = 0; polls = 0; downloads = 0;
+        const auto resumed = LocalMedia::video(store, provider, "一只猫", "1k-16:9", Array{}, "task-1", transport);
+        need(posts == 0 && polls >= 1 && downloads == 1 && resumed.mime == "video/mp4",
+            "中断续跑没有跳过提交");
+
+        Transport failing = [&](const QByteArray &method, const QUrl &, const QByteArray &,
+                                const ProtectedDirector::Headers &) {
+            ProtectedDirector::Response response;
+            response.status = 200;
+            response.body = method == "POST" ? QByteArray(R"({"task_id":"task-2"})")
+                                             : QByteArray(R"({"status":"failed","message":"节点 seed 缺失"})");
+            return response;
+        };
+        bool failed = false;
+        try { LocalMedia::video(store, provider, "一只猫", "1k-16:9", Array{}, QString(), failing); }
+        catch (const Failure &) { failed = true; }
+        need(failed, "失败任务没有抛出回执");
+
+        int seedPosts = 0;
+        Transport seedanceTransport = [&](const QByteArray &method, const QUrl &url, const QByteArray &,
+                                          const ProtectedDirector::Headers &) {
+            ProtectedDirector::Response response;
+            if (method == "POST") { ++seedPosts; response.status = 200; response.body = QByteArray(R"({"id":"seed-task-1"})"); return response; }
+            if (url.path().contains("/tasks/")) {
+                response.status = 200;
+                response.body = QByteArray(R"({"status":"succeeded","content":[{"video_url":"https://sd.invalid/v.mp4"}]})");
+                return response;
+            }
+            response.status = 200;
+            response.body = QByteArray("seedance-bytes");
+            return response;
+        };
+        const auto seeded = LocalMedia::video(store, seedanceProvider, "一只猫", "1k-16:9", Array{}, QString(), seedanceTransport);
+        need(seedPosts == 1 && seeded.mime == "video/mp4" &&
+            seeded.receipt["task_id"].toString() == "seed-task-1", "Seedance 视频流程不正确");
+    });
     test("ComfyUI workflow 绑定与输出解析", [&] {
         Object workflow{{"3", Object{{"inputs", Object{{"seed", 1}}}}},
                         {"5", Object{{"inputs", Object{{"width", 512}, {"height", 512}}}}},
@@ -486,10 +757,27 @@ Array runTests() {
         const auto info = LocalMedia::testLocalLlm(provider, transport);
         need(info["models"].toArray().size() == 2 && info["models"].toArray().first() == "qwen2.5:32b",
              "本地 LLM 模型列表解析失败");
+    });    test("删除项目清理项目、媒体与任务", [&] {
+        const auto project = store.create("删除测试项目");
+        const auto id = project["id"].toString();
+        const auto file = directory.filePath("delete-test.jpg");
+        {
+            QFile image(file);
+            need(image.open(QIODevice::WriteOnly) && image.write("jpeg-bytes") == 10, "测试媒体写入失败");
+        }
+        const auto medium = store.ingest(id, file, Object{{"kind", "image"}, {"mime", "image/jpeg"}});
+        need(!medium["id"].toString().isEmpty(), "测试媒体入库失败");
+        need(!store.projects().isEmpty(), "测试项目未创建");
+        store.deleteProject(id);
+        bool gone = false;
+        try { store.get(id); } catch (...) { gone = true; }
+        need(gone, "项目记录未删除");
+        need(!QFileInfo::exists(store.root() + "/media/" + medium["file"].toString()), "媒体文件未删除");
     });    return checks;
 }
 
 } // namespace LocalMedia
+
 
 
 

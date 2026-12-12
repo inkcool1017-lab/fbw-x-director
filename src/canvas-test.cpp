@@ -52,35 +52,19 @@ void Window::account() {
 }
 void Window::showProjectAccount(const QString &jobId) {
     QDialog dialog(this);
-    dialog.setWindowTitle("FBW-X 账号");
+    dialog.setWindowTitle("FBW-X 身份与授权");
     dialog.resize(440, 320);
     auto layout = new QVBoxLayout(&dialog);
-    auto title = new QLabel(cloud_->signedIn() ? "已登录 · " + cloud_->account()["display_name"].toString()
-                                               : "使用现有FBW-X 账号登录");
+    auto title = new QLabel("本地身份 · " + cloud_->account()["display_name"].toString());
     title->setStyleSheet("font-size:20px;font-weight:600;");
     layout->addWidget(title);
     auto note =
-        new QLabel("账号用于身份与开发权限验证。项目、画布与素材保存在本机，会话凭据由 Windows 加密保存。");
+        new QLabel("BYOK 本地模式：无账号登录。项目、画布与素材保存在本机，模型线路密钥由 Windows DPAPI 加密保存。");
     note->setWordWrap(true);
     layout->addWidget(note);
-    auto user = new QLineEdit;
-    user->setPlaceholderText("账号 / 邮箱");
-    user->setAccessibleName("FBW-X 账号");
-    auto password = new QLineEdit;
-    password->setEchoMode(QLineEdit::Password);
-    password->setPlaceholderText("密码");
-    password->setAccessibleName("画布密码");
-    layout->addWidget(user);
-    layout->addWidget(password);
-    user->setVisible(!cloud_->signedIn());
-    password->setVisible(!cloud_->signedIn());
     auto status = new QLabel;
     status->setWordWrap(true);
     layout->addWidget(status);
-    auto login = new QPushButton(cloud_->signedIn() ? "刷新账号" : "登录");
-    layout->addWidget(login);
-    auto logout = new QPushButton("退出登录");
-    logout->setVisible(cloud_->signedIn());
     if (cloud_->signedIn()) {
         auto licenseStatus = new QLabel("正在核对制作授权…");
         licenseStatus->setWordWrap(true);
@@ -151,27 +135,6 @@ void Window::showProjectAccount(const QString &jobId) {
             }
         });
     }
-    layout->addWidget(logout);
-    connect(login, &QPushButton::clicked, &dialog, [this, &dialog, user, password, login, status] {
-        login->setEnabled(false);
-        status->setText("正在验证账号…");
-        auto done = [&dialog, login, status](QJsonValue, QString error, int) {
-            login->setEnabled(true);
-            if (error.isEmpty())
-                dialog.accept();
-            else
-                status->setText(error);
-        };
-        if (cloud_->signedIn())
-            cloud_->refresh(&dialog, done);
-        else {
-            cloud_->login(user->text(), password->text(), &dialog, done);
-            password->clear();
-        }
-    });
-    connect(logout, &QPushButton::clicked, &dialog, [this, &dialog] {
-        cloud_->logout(&dialog, [&dialog](QJsonValue, QString, int) { dialog.accept(); });
-    });
     dialog.exec();
 }
 void Window::runCanvasTests(const QString &directory) {

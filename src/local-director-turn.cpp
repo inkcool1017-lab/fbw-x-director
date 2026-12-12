@@ -1,5 +1,6 @@
 #include "local-director-turn.h"
 #include "local-production-grant.h"
+#include "local-provider.h"
 #include "access.h"
 #include "model-selection.h"
 
@@ -362,6 +363,8 @@ Object run(Store &store, const Object &request, const Cancel &cancel, const Wire
         }
         messages.append(Object{{"role", "user"}, {"content", QString::fromUtf8(json(input))}});
     }
+    const auto llmCapability = LocalProviders::llmProfile(store);
+    if (!llmCapability.isEmpty() && !llmCapability["tools"].toBool(true)) tools = Array{};
     const auto outputLimit = qBound(8192, profile["max_output_tokens"].toInt(16384), 32768);
     Object body{{"model", modelId}, {"messages", messages}, {"tools", tools}, {"max_tokens", outputLimit}, {"stream", true}};
     auto url = QUrl(profile["base_url"].toString());

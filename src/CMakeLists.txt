@@ -1,5 +1,5 @@
-﻿cmake_minimum_required(VERSION 3.24)
-project(FBWDirector VERSION 0.13.0 LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.24)
+project(FBWDirector VERSION 0.13.1 LANGUAGES CXX)
 set(FBWX_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/branding/app-icon.ico")
 configure_file(app-version.h.in "${CMAKE_CURRENT_BINARY_DIR}/app-version.h" @ONLY)
 set(FBWX_RESOURCE_DESCRIPTION "FBW-X Director")
@@ -16,7 +16,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Sql Network Multimedia MultimediaWidgets Concurrent OpenGLWidgets Svg Pdf)
-qt_add_executable(FBWDirector WIN32 main.cpp store.cpp engine.cpp agent-tools.cpp model-selection.cpp model-selection-test.cpp direction-review.cpp direction-review-test.cpp audio-inspection.cpp audio-inspection-test.cpp image-production.cpp image-inspection.cpp window.cpp window-startup.cpp startup.cpp startup-test.cpp license.cpp local-provider.cpp local-media-adapter.cpp provider-settings-dialog.cpp stages.cpp queue.cpp archive.cpp archive-entrance.cpp archive-test.cpp selftest.cpp performance.cpp access.cpp cloud.cpp canvas.cpp canvas-core.cpp canvas-test.cpp canvas-engine.cpp canvas-providers.cpp frame.cpp frame-control-test.cpp dialog-frame.cpp dialog-frame-test.cpp documents.cpp attachment-test.cpp typography.qrc branding.qrc "${CMAKE_CURRENT_BINARY_DIR}/director-version.rc")
+qt_add_executable(FBWDirector WIN32 main.cpp store.cpp engine.cpp agent-tools.cpp model-selection.cpp model-selection-test.cpp direction-review.cpp direction-review-test.cpp audio-inspection.cpp audio-inspection-test.cpp image-production.cpp image-inspection.cpp window.cpp window-startup.cpp license.cpp local-provider.cpp local-media-adapter.cpp provider-settings-dialog.cpp stages.cpp queue.cpp archive.cpp archive-entrance.cpp archive-test.cpp selftest.cpp performance.cpp access.cpp cloud.cpp canvas.cpp canvas-core.cpp canvas-test.cpp canvas-engine.cpp canvas-providers.cpp frame.cpp frame-control-test.cpp dialog-frame.cpp dialog-frame-test.cpp documents.cpp attachment-test.cpp typography.qrc branding.qrc "${CMAKE_CURRENT_BINARY_DIR}/director-version.rc")
 target_include_directories(FBWDirector PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(FBWDirector PRIVATE native-protected-director.cpp native-protected-director-test.cpp)
 target_sources(FBWDirector PRIVATE local-director-turn.cpp local-director-media.cpp local-production-grant.cpp)
@@ -114,6 +114,7 @@ add_executable(FBWXHarnessProjectTool EXCLUDE_FROM_ALL harness-project-tool.cpp 
 set_target_properties(FBWXHarnessProjectTool PROPERTIES AUTOMOC OFF AUTORCC OFF)
 target_link_libraries(FBWXHarnessProjectTool PRIVATE Qt6::Core)
 target_compile_options(FBWXHarnessProjectTool PRIVATE /utf-8 /W4 /permissive- /EHsc)
+
 
 
 

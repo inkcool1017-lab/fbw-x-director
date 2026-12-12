@@ -11,6 +11,7 @@ class CloudSession : public QObject {
     bool signedIn() const { return !account_.isEmpty(); }
     Object account() const { return account_; }
     void enterLocalMode();
+    bool isLocalMode() const { return account_.value("local_mode").toBool(); }
     QString accountScope() const {
         return account_.value("draft_scope").toString(account_.value("id").toString(account_.value("user_id").toString()));
     }

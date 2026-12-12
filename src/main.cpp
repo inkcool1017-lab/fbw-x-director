@@ -639,9 +639,6 @@ int main(int argc, char **argv) {
                 {"isolated_data", true}, {"created", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}}, true));
             app.exit(passed ? 0 : 1);
         });
-        if (arguments.contains("--startup-test")) QTimer::singleShot(400, &window, [&] {
-            window.runStartupTests(option("--report-dir", appRoot + "/acceptance/startup"), option("--license-fixture", option("--issuer", {})));
-        });
         if(arguments.contains("--canvas-test"))QTimer::singleShot(400,&window,[&]{window.runCanvasTests(option("--report-dir",appRoot+"/acceptance/canvas"));});
         if(arguments.contains("--queue-test"))QTimer::singleShot(400,&window,[&]{window.runQueueTests(option("--report-dir",appRoot+"/acceptance/queue"));});
         if(arguments.contains("--archive-test"))QTimer::singleShot(400,&window,[&]{window.runArchiveTests(option("--report-dir",appRoot+"/acceptance/archive"));});

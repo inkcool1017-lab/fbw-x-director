@@ -46,42 +46,6 @@ Array resumedModelHistory(const Array &prior, const Array &messages, const QSet<
     return messages;
 }
 
-QByteArray modelReceipt(Store &store, const QString &id, const QByteArray &bytes, const Cancel &cancel, const Progress &progress) {
-    QElapsedTimer timer; timer.start();
-    int transportFailures = 0;
-    bool announced = false;
-    for (;;) {
-        ProtectedDirector::Response response;
-        try {
-            response=ProtectedDirector::request(store,"POST","/api/desktop/agent/messages",bytes,cancel,
-                {{"Accept","text/event-stream"},{"X-FBW-Request-Id",id.toLatin1()}});
-        } catch (const ServiceFailure &error) {
-            if (!error.uncertain || ++transportFailures >= 4 || (cancel && cancel->load())) throw;
-        }
-        if (response.status == 200 && response.contentType.startsWith("text/event-stream") &&
-            response.body.contains("event: message_stop")) return response.body;
-        const auto error = QJsonDocument::fromJson(response.body).object()["error"].toObject();
-        const auto code = error["code"].toString();
-        const bool polling = response.status == 409 && code == "AGENT_RECEIPT_PENDING";
-        const bool transient = response.status == 0 || response.status == 502 || response.status == 503 || response.status == 504;
-        if ((!polling && !transient) || timer.elapsed() >= 245000) {
-            const auto message = code == "AGENT_RECEIPT_INCOMPLETE" ? QString("原模型回合未返回完整回执，已保存任务和已完成的内容")
-                : response.status == 403 ? QString("在线制作请求被拒绝。请核对当前账号的制作授权，随后可继续这条任务。")
-                : response.status == 401 ? QString("账号登录已过期。重新登录原账号后可继续这条任务。")
-                : response.status == 402 ? QString("Claude 服务额度不足，原任务已保存")
-                : QString("项目模型回执未完成（HTTP %1），原任务已保存").arg(response.status);
-            throw ServiceFailure(message, response.status, polling || transient || code == "AGENT_RECEIPT_INCOMPLETE", {{"code",code}});
-        }
-        if (response.status && transient && ++transportFailures >= 4)
-            throw ServiceFailure("暂时无法读取模型回执，已保留原编号",response.status,true);
-        if (!announced) { progress("正在接回原模型回执"); announced=true; }
-        for (int wait=0; wait<50; ++wait) {
-            if (cancel && cancel->load()) throw Failure("已停止当前任务");
-            QThread::msleep(100);
-        }
-    }
-}
-
 QString localName(QString name) {
     name = QFileInfo(name).fileName().left(160);
     name.replace(QRegularExpression(R"([<>:"/\\|?*\x00-\x1f])"), "_");
@@ -373,7 +337,8 @@ Object runWorkspaceAttempt(Store &store, Object &job, const QString &appRoot, co
                 store.setSetting(modelKey,{{"input",turn}});
                 job.remove("workspace_start_pending");
                 job["unified_model_request"]=id; store.putJob(job);
-                const auto receipt=wire ? wire(turn,id) : modelReceipt(store,id,bytes,cancel,progress);
+                need(!wire, "导演模型回执通道缺失：请在模型线路配置本地 LLM 后重跑这条任务");
+                const auto receipt=wire(turn,id);
                 if (recovering) recoveredTools=receiptToolIds(receipt);
                 checkOwner();
                 if (cancelled()) throw Failure("已停止当前任务");
