@@ -1,4 +1,4 @@
-#include "local-media-adapter.h"
+﻿#include "local-media-adapter.h"
 
 #include "access.h"
 #include <QCryptographicHash>
@@ -773,10 +773,12 @@ Array runTests() {
         try { store.get(id); } catch (...) { gone = true; }
         need(gone, "项目记录未删除");
         need(!QFileInfo::exists(store.root() + "/media/" + medium["file"].toString()), "媒体文件未删除");
-    });    return checks;
+    });
+    return checks;
 }
 
 } // namespace LocalMedia
+
 
 
 

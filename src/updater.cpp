@@ -69,7 +69,7 @@ QNetworkRequest publicRequest(const QUrl &url) {
 DesktopUpdater::DesktopUpdater(QObject *parent)
     : DesktopUpdater(QUrl(QStringLiteral("https://cdn.jsdelivr.net")), QByteArray::fromHex(UpdatePublicKeyHex),
         updateCache(), QCoreApplication::applicationVersion(), parent) {
-    manifestPath_ = QStringLiteral("/gh/inkcool1017-lab/fbw-x-director@updates-v0.13.4/v2/windows-x64.json");
+    manifestPath_ = QStringLiteral("/gh/inkcool1017-lab/fbw-x-director@updates-v0.14.0/v2/windows-x64.json");
     legacyFallback_ = false;
     requireUpdate(origin_.scheme() == "https" && origin_.userInfo().isEmpty() && !origin_.host().isEmpty(),
         "更新服务地址无效");
@@ -633,6 +633,7 @@ void DesktopUpdater::renderDialog() {
     installButton_->setVisible(state_ == State::Ready);
     installButton_->setText(waitingForWork_ ? "取消自动重启" : "重启并更新");
 }
+
 
 
 

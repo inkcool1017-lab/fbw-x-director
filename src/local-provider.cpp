@@ -1,4 +1,4 @@
-#include "local-provider.h"
+﻿#include "local-provider.h"
 
 #include "access.h"
 #include <QJsonArray>
@@ -345,6 +345,7 @@ Array runTests() {
 }
 
 } // namespace LocalProviders
+
 
 
 

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "local-provider.h"
 #include "native-protected-http.h"

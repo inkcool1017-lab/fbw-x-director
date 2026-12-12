@@ -123,7 +123,7 @@ FBW-X Director 不是“又一个 AI 视频生成器”。
 | 项目删除 | ✅ | 数据库与媒体文件同步清理 |
 | 静态更新 | ✅ | `fbwx-update/2`，分块 SHA-256 |
 | 旧登录版兼容 | ✅ | 0.12.x 独立服务与签名通道 |
-| 视频 BYOK 全链路 | 🚧 | Wan3 / Seedance 适配中 |
+| 视频 BYOK | ✅ | Wan3 / Seedance / json-media，提交/轮询/下载/任务恢复；真实 key 验证待做 |
 | 音频 / 剪辑 / 成片导出 | 🚧 | 路线图中 |
 | 资产一致性锁定 | 🚧 | 角色/场景母板、LoRA、seed |
 | 批量自动化 | 📋 | 批量分镜、自动质检、队列恢复 |
@@ -188,7 +188,7 @@ Qt 6 / C++20 Desktop
 | `FBW-X-Director-0.13.x-Setup.exe` | 约 257 MB | 完整安装 |
 | `FBW-X-Director-0.13.x-Online-Update.exe` | 约 31 MB | 已有 0.13.x 更新 |
 
-当前版本：**0.13.4**。
+当前版本：**0.14.0**。
 
 ### 配置 H3
 
@@ -248,7 +248,7 @@ cmake --build build --config Release
 
 ## 质量与验证
 
-当前 0.13.4：
+当前 0.14.0：
 
 - 原生自测：**635 项通过，0 失败**
 - updater 测试：**55 项通过，0 失败**
@@ -264,10 +264,10 @@ cmake --build build --config Release
 
 ## 项目状态
 
-- 版本：**0.13.4**
+- 版本：**0.14.0**
 - 主线：本地优先 BYOK
 - 旧登录版：0.12.x，继续独立服务
-- 下一阶段：0.13.4 本地模式 Agent 分流、视频 BYOK、音频与剪辑闭环
+- 下一阶段：0.14.0 视频 BYOK、音频与剪辑闭环
 
 详细计划：[docs/ROADMAP.md](docs/ROADMAP.md)
 
@@ -314,6 +314,9 @@ cmake --build build --config Release
 - 安全策略：[SECURITY.md](SECURITY.md)
 - 文档索引：[docs/](docs/)
 - 发布页：https://github.com/inkcool1017-lab/fbw-x-director/releases
+
+
+
 
 
 
