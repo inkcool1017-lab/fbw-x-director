@@ -22,7 +22,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade aqtinstall
-          aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia qtsvg --outputdir "$env:GITHUB_WORKSPACE\Qt"
+          aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia --outputdir "$env:GITHUB_WORKSPACE\Qt"
 
       - uses: ilammy/msvc-dev-cmd@v1
 
