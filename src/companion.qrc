@@ -1,0 +1,8 @@
+<RCC>
+  <qresource prefix="/companions">
+    <file alias="claude.png">assets/claude-companion-v3.png</file>
+    <file alias="idle.png">assets/claude-idle-v4.png</file>
+    <file alias="wave.png">assets/claude-wave-v4.png</file>
+    <file alias="sleep.png">assets/claude-sleep-v4.png</file>
+  </qresource>
+</RCC>

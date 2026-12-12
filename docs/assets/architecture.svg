@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="980" viewBox="0 0 1600 980">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b0b13"/>
+      <stop offset="1" stop-color="#1b1530"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="1" stop-color="#7c5cff"/>
+    </linearGradient>
+    <style>
+      .title{font:700 30px Segoe UI,Arial;fill:#f6f3ff}
+      .sub{font:400 17px Segoe UI,Arial;fill:#9b94b8}
+      .box{fill:#151322;stroke:#3b3358;stroke-width:1.5}
+      .box2{fill:#19162b;stroke:#4a4070;stroke-width:1.5}
+      .h{font:600 19px Segoe UI,Arial;fill:#f0edff}
+      .t{font:400 15px Segoe UI,Arial;fill:#b9b2d4}
+      .tag{font:600 13px Consolas,Segoe UI;fill:#cbbfff}
+      .arrow{stroke:#7c5cff;stroke-width:2;fill:none;marker-end:url(#m)}
+    </style>
+    <marker id="m" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#7c5cff"/>
+    </marker>
+  </defs>
+  <rect width="1600" height="980" fill="url(#bg)"/>
+  <text x="90" y="90" class="title">FBW-X Director · 本地优先架构</text>
+  <text x="90" y="122" class="sub">Qt 6 / C++20 · 用户自带模型线路 · 项目与媒体留在本机</text>
+
+  <rect x="90" y="170" width="1420" height="170" rx="22" class="box"/>
+  <text x="120" y="210" class="h">Desktop · Qt Widgets / OpenGL</text>
+  <text x="120" y="244" class="t">导演对话 · 制作总览 · 资产 · 分镜 · 镜头画布 · 制作队列 · 媒体库 · 模型线路设置</text>
+  <rect x="120" y="272" width="300" height="42" rx="21" class="box2"/><text x="270" y="299" text-anchor="middle" class="tag">项目 / 资产 / 任务 / 历史</text>
+  <rect x="438" y="272" width="250" height="42" rx="21" class="box2"/><text x="563" y="299" text-anchor="middle" class="tag">DPAPI 凭据</text>
+  <rect x="706" y="272" width="300" height="42" rx="21" class="box2"/><text x="856" y="299" text-anchor="middle" class="tag">本地媒体文件</text>
+  <rect x="1024" y="272" width="300" height="42" rx="21" class="box2"/><text x="1174" y="299" text-anchor="middle" class="tag">SQLite + 项目包</text>
+
+  <rect x="90" y="390" width="1420" height="150" rx="22" class="box"/>
+  <text x="120" y="430" class="h">Director Runtime · 本地 harness</text>
+  <text x="120" y="464" class="t">用户 LLM profile 注入 · 工具调用 · 多轮任务 · 失败重试 · 本地项目上下文</text>
+  <rect x="120" y="490" width="360" height="32" rx="16" fill="#241f3c" stroke="#5a4b89"/><text x="300" y="512" text-anchor="middle" class="tag">Anthropic / OpenAI 兼容</text>
+  <rect x="500" y="490" width="260" height="32" rx="16" fill="#241f3c" stroke="#5a4b89"/><text x="630" y="512" text-anchor="middle" class="tag">Ollama · LM Studio</text>
+  <rect x="780" y="490" width="330" height="32" rx="16" fill="#241f3c" stroke="#5a4b89"/><text x="945" y="512" text-anchor="middle" class="tag">本地技能 / 执行策略</text>
+
+  <rect x="90" y="590" width="1420" height="190" rx="22" class="box"/>
+  <text x="120" y="630" class="h">Provider Adapters · 用户线路</text>
+  <rect x="120" y="654" width="310" height="90" rx="16" class="box2"/>
+  <text x="275" y="686" text-anchor="middle" class="h" font-size="17">ZZDH H3 Image</text>
+  <text x="275" y="714" text-anchor="middle" class="t">/v8/images/generations · 直连</text>
+  <text x="275" y="736" text-anchor="middle" class="t">prompt_max · 参考图上限</text>
+
+  <rect x="456" y="654" width="310" height="90" rx="16" class="box2"/>
+  <text x="611" y="686" text-anchor="middle" class="h" font-size="17">ComfyUI</text>
+  <text x="611" y="714" text-anchor="middle" class="t">workflow 绑定 · /prompt</text>
+  <text x="611" y="736" text-anchor="middle" class="t">/history · /view · /system_stats</text>
+
+  <rect x="792" y="654" width="310" height="90" rx="16" class="box2"/>
+  <text x="947" y="686" text-anchor="middle" class="h" font-size="17">OpenAI 兼容图像</text>
+  <text x="947" y="714" text-anchor="middle" class="t">用户 base_url + key</text>
+  <text x="947" y="736" text-anchor="middle" class="t">本地直连，无代理</text>
+
+  <rect x="1128" y="654" width="352" height="90" rx="16" class="box2"/>
+  <text x="1304" y="686" text-anchor="middle" class="h" font-size="17">Static Update</text>
+  <text x="1304" y="714" text-anchor="middle" class="t">fbwx-update/2 · 分块 SHA-256</text>
+  <text x="1304" y="736" text-anchor="middle" class="t">旧登录版签名通道并行</text>
+
+  <path d="M800,340 L800,388" class="arrow"/>
+  <path d="M800,540 L800,588" class="arrow"/>
+  <path d="M800,780 L800,828" class="arrow"/>
+  <rect x="90" y="828" width="1420" height="90" rx="22" class="box"/>
+  <text x="120" y="866" class="h">Data Boundary</text>
+  <text x="120" y="896" class="t">账号：无（BYOK 版） · 云网关：不参与生成 · 密钥：DPAPI 本机 · 项目/媒体：本机 SQLite 与磁盘</text>
+  <text x="1490" y="950" text-anchor="end" class="t">github.com/inkcool1017-lab/fbw-x-director</text>
+</svg>

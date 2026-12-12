@@ -1,0 +1,21 @@
+﻿<RCC>
+    <qresource prefix="/director-runtime">
+        <file>director-batch-workflow.md</file>
+        <file>harness-bridge.cjs</file>
+        <file>agent-model.cjs</file>
+        <file>legacy-transcript.cjs</file>
+        <file>unified-model.cjs</file>
+        <file>unified-tools.mjs</file>
+        <file>agent-ui/package.json</file>
+        <file>agent-ui/index.mjs</file>
+        <file>agent-ui/client.js</file>
+        <file>agent-ui/workspace.mjs</file>
+        <file>agent-ui/deliveries.mjs</file>
+        <file>agent-ui/workspace.css</file>
+        <file>agent-ui/profile.json</file>
+        <file>agent-ui/skills/fbwx-delivery/SKILL.md</file>
+        <file>agent-ui/skills/fbwx-uncensored/SKILL.md</file>
+        <file>agent-ui/model-catalog.json</file>
+    </qresource>
+</RCC>
+

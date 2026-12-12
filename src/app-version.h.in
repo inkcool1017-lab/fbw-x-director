@@ -1,0 +1,3 @@
+#pragma once
+// One release version source: project(VERSION ...) in CMakeLists.txt.
+#define FBWX_APP_VERSION "@PROJECT_VERSION@"

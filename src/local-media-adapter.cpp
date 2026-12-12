@@ -1,0 +1,504 @@
+﻿#include "local-media-adapter.h"
+
+#include "access.h"
+#include <QCryptographicHash>
+#include <QEventLoop>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QRandomGenerator>
+#include <QUrlQuery>
+#include <QElapsedTimer>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QTimer>
+#include <QUrl>
+
+namespace LocalMedia {
+namespace {
+void need(bool condition, const QString &message) { if (!condition) throw Failure(message); }
+
+QString cleanBase(const QString &value) {
+    auto text = value.trimmed();
+    while (text.endsWith('/')) text.chop(1);
+    return text;
+}
+
+QPair<QString, QString> splitPreset(const QString &preset) {
+    const auto separator = preset.lastIndexOf('-');
+    need(separator > 0 && separator + 1 < preset.size(), "画幅规格无效");
+    auto size = preset.left(separator).trimmed().toLower();
+    auto ratio = preset.mid(separator + 1).trimmed();
+    ratio.replace('_', ':');
+    need(!size.isEmpty() && ratio.contains(':'), "画幅规格无效");
+    return {size, ratio};
+}
+
+ProtectedDirector::Headers headersFor(const LocalProviders::Provider &provider, const QString &key) {
+    ProtectedDirector::Headers headers;
+    if (provider.auth == "x-api-key")
+        headers["x-api-key"] = key.toUtf8();
+    else
+        headers["authorization"] = "Bearer " + key.toUtf8();
+    headers["content-type"] = "application/json";
+    headers["accept"] = "application/json";
+    return headers;
+}
+
+ProtectedDirector::Response realRequest(const QByteArray &method, const QUrl &url, const QByteArray &body,
+                                        const ProtectedDirector::Headers &headers) {
+    QNetworkAccessManager manager;
+    QNetworkRequest request(url);
+    for (auto it = headers.begin(); it != headers.end(); ++it) request.setRawHeader(it.key(), it.value());
+    request.setTransferTimeout(300000);
+    QNetworkReply *reply = method == "GET" ? manager.get(request) : manager.post(request, body);
+    QEventLoop loop;
+    QTimer timer;
+    timer.setSingleShot(true);
+    QObject::connect(&timer, &QTimer::timeout, &loop, [&] { reply->abort(); loop.quit(); });
+    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    timer.start(300000);
+    loop.exec();
+    ProtectedDirector::Response response;
+    response.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    response.body = reply->readAll();
+    response.contentType = reply->header(QNetworkRequest::ContentTypeHeader).toByteArray();
+    const auto error = reply->error();
+    reply->deleteLater();
+    if (error != QNetworkReply::NoError && response.status == 0) {
+        throw ServiceFailure("无法连接用户配置的模型线路，请检查接口地址与网络", 0, false);
+    }
+    return response;
+}
+
+QByteArray decodeBase64(QString value) {
+    value = value.trimmed();
+    const auto comma = value.indexOf(',');
+    if (value.startsWith("data:") && comma > 0) value = value.mid(comma + 1);
+    return QByteArray::fromBase64(value.toLatin1());
+}
+
+QString responseError(const ProtectedDirector::Response &response) {
+    Object parsed;
+    try { parsed = QJsonDocument::fromJson(response.body).object(); } catch (...) {}
+    const auto message = parsed["error"].toObject()["message"].toString(parsed["message"].toString());
+    if (!message.trimmed().isEmpty()) return Access::publicText(message.trimmed()).left(300);
+    if (response.status == 401 || response.status == 403) return "供应商拒绝了这个 API key";
+    if (response.status == 429) return "供应商请求频率受限，请稍后再试";
+    if (response.status >= 400) return QString("供应商拒绝了请求（HTTP %1）").arg(response.status);
+    return "供应商没有返回可读取的图片结果";
+}
+} // namespace
+
+Result image(Store &store, const LocalProviders::Provider &provider, const QString &prompt,
+             const QString &preset, const QString &outputFormat, const Transport &transport) {
+    need(provider.output == "image", "当前线路不是图片线路");
+    if (provider.protocol == "comfyui")
+        return comfyuiImage(store, provider, prompt, preset, provider.workflow, provider.bindings, transport);
+    need(provider.protocol == "json-media" || provider.protocol == "openai-images", "当前图片适配器尚未支持该协议");
+    const auto key = LocalProviders::key(store, provider.id);
+    need(!key.trimmed().isEmpty(), "请先在模型线路里配置 API key");
+    const auto [size, ratio] = splitPreset(preset);
+    need(provider.sizes.isEmpty() || provider.sizes.contains(size), "当前线路不支持这个规格");
+    need(provider.ratios.isEmpty() || provider.ratios.contains(ratio), "当前线路不支持这个画幅");
+    const auto clamped = LocalProviders::clampPrompt(provider, prompt);
+    need(!clamped.isEmpty(), "生成描述为空");
+
+    Object body;
+    QString path;
+    if (provider.protocol == "json-media") {
+        path = "/v8/images/generations";
+        body = Object{{"model", provider.model}, {"prompt", clamped}, {"n", 1},
+                      {"resolution", size}, {"aspect_ratio", ratio}};
+    } else {
+        path = "/images/generations";
+        body = Object{{"model", provider.model}, {"prompt", clamped}, {"n", 1}};
+        if (!size.isEmpty()) body["size"] = size;
+    }
+    const QUrl url(cleanBase(provider.baseUrl) + path);
+    need(url.isValid(), "模型线路地址无效");
+    const auto request = transport ? transport : realRequest;
+    const auto response = request("POST", url, json(body), headersFor(provider, key));
+    need(response.status >= 200 && response.status < 300, responseError(response));
+
+    auto document = QJsonDocument::fromJson(response.body).object();
+    const auto data = document["data"].toArray();
+    need(!data.isEmpty() && data.first().isObject(), responseError(response));
+    const auto item = data.first().toObject();
+    Result result;
+    result.providerId = provider.id;
+    result.model = provider.model;
+    result.size = size;
+    result.ratio = ratio;
+    if (item["url"].isString() && !item["url"].toString().trimmed().isEmpty()) {
+        result.encoding = "url";
+        result.value = item["url"].toString().trimmed();
+        need(QUrl(result.value).isValid(), "供应商返回的图片地址无效");
+        result.mime = QString("image/") + (outputFormat == "jpg" ? "jpeg" : outputFormat);
+    } else if (item["b64_json"].isString() && !item["b64_json"].toString().isEmpty()) {
+        result.encoding = "base64";
+        result.bytes = decodeBase64(item["b64_json"].toString());
+        need(!result.bytes.isEmpty(), "供应商返回了空图片");
+        result.mime = QString("image/") + (outputFormat == "jpg" ? "jpeg" : outputFormat);
+    } else {
+        throw Failure(responseError(response));
+    }
+    result.receipt = Object{{"provider_id", provider.id}, {"model", provider.model}, {"size", size},
+                            {"aspect_ratio", ratio}, {"encoding", result.encoding}, {"mime", result.mime},
+                            {"bytes", double(result.bytes.size())}};
+    return result;
+}
+
+Object run(Store &store, Object &job, const Cancel &cancel, const Progress &progress, const Transport &transport) {
+    const auto payload = job["payload"].toObject();
+    const auto prepared = payload["protected_media"].toObject();
+    const auto modelId = prepared["model_id"].toString();
+    need(modelId.startsWith("local:"), "不是本地模型线路任务");
+    const auto providerId = modelId.mid(6);
+    bool ok = false;
+    const auto route = LocalProviders::provider(store, providerId, &ok);
+    need(ok, "本地线路不存在，原任务已保留");
+    const auto requestId = prepared["request_id"].toString();
+    const auto projectId = job["project"].toString();
+    const auto preset = prepared["preset"].toString();
+    const auto prompt = prepared["prompt"].toString();
+    need(!requestId.isEmpty() && !projectId.isEmpty(), "本地媒体任务缺少项目或编号");
+    if (progress) progress("正在提交本地模型线路");
+    auto generated = image(store, route, prompt, preset, "jpeg", transport);
+    QByteArray bytes = generated.bytes;
+    if (generated.encoding == "url") {
+        const auto request = transport ? transport : realRequest;
+        const auto response = request("GET", QUrl(generated.value), {}, {});
+        need(response.status >= 200 && response.status < 300 && response.body.size() > 0,
+             "模型线路返回的图片下载失败");
+        bytes = response.body;
+    }
+    need(bytes.size() > 0, "模型线路没有返回图片");
+    const auto sha = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    QTemporaryDir directory;
+    need(directory.isValid(), "无法创建本地生成临时目录");
+    const auto suffix = generated.mime == "image/png" ? ".png" : ".jpg";
+    const auto file = directory.filePath(QStringLiteral("generated") + suffix);
+    {
+        QFile output(file);
+        need(output.open(QIODevice::WriteOnly) && output.write(bytes) == bytes.size(), "本地生成图片写入失败");
+    }
+    const auto medium = store.ingest(projectId, file,
+        Object{{"kind", "image"}, {"mime", generated.mime}, {"name", "本地生成 · " + route.name}});
+    job["submitted"] = true;
+    job["external_id"] = requestId;
+    job["billing"] = Object{{"state", "local"}, {"settlement", "local"},
+                            {"model_name", route.name}, {"credential_owner", "user"}};
+    job["protected_media_receipt"] = Object{{"request_id", requestId}, {"status", "completed"},
+        {"job", Object{{"state", "completed"}}}};
+    store.putJob(job);
+    if (progress) progress("本地模型已生成图片");
+    return Object{{"file", file}, {"sha256", sha}, {"mime", generated.mime}, {"kind", "image"},
+                  {"media_id", medium["id"]}, {"size", double(bytes.size())},
+                  {"request_id", requestId}, {"candidate_index", 0},
+                  {"etag", "\"local-" + sha.left(16) + "\""},
+                  {"preserve_outside_mask_applied", false}};
+}
+namespace {
+bool setPath(Object &root, const QStringList &parts, const QJsonValue &value) {
+    if (parts.isEmpty()) return false;
+    if (parts.size() == 1) {
+        root[parts.first()] = value;
+        return true;
+    }
+    auto child = root[parts.first()].toObject();
+    if (!setPath(child, parts.mid(1), value)) return false;
+    root[parts.first()] = child;
+    return true;
+}
+} // namespace
+
+Result comfyuiImage(Store &store, const LocalProviders::Provider &provider, const QString &prompt,
+                     const QString &preset, const Object &workflow, const Object &bindings,
+                     const Transport &transport) {
+    Q_UNUSED(store);
+    need(provider.protocol == "comfyui", "当前线路不是 ComfyUI 线路");
+    need(!workflow.isEmpty(), "ComfyUI workflow 为空");
+    const auto separator = preset.lastIndexOf('-');
+    need(separator > 0, "ComfyUI 画幅规格无效");
+    const auto size = preset.left(separator).toLower();
+    const auto ratio = QString(preset.mid(separator + 1)).replace('_', ':');
+    const auto parts = ratio.split(':');
+    need(parts.size() == 2 && parts[0].toInt() > 0 && parts[1].toInt() > 0, "ComfyUI 画幅比例无效");
+    const int base = size == "4k" ? 4096 : size == "2k" ? 2048 : 1024;
+    int width = base, height = base;
+    if (parts[0].toInt() >= parts[1].toInt()) height = qMax(1, base * parts[1].toInt() / parts[0].toInt());
+    else width = qMax(1, base * parts[0].toInt() / parts[1].toInt());
+    const auto bound = bindComfyWorkflow(workflow, bindings,
+        Object{{"prompt", prompt}, {"width", width}, {"height", height},
+               {"seed", double(QRandomGenerator::global()->generate() % 2147483647)}});
+    const auto promptId = submitComfy(provider, bound, transport);
+    const auto request = transport ? transport : realRequest;
+    QElapsedTimer timer;
+    timer.start();
+    Array files;
+    while (timer.elapsed() < 600000 && !(transport && timer.elapsed() > 20000)) {
+        const auto response = request("GET", QUrl(cleanBase(provider.baseUrl) + "/history/" + promptId), {}, {});
+        if (response.status >= 200 && response.status < 300) {
+            const auto document = QJsonDocument::fromJson(response.body).object();
+            auto entry = document[promptId].toObject();
+            if (entry.isEmpty() && document.contains("outputs")) entry = document;
+            files = comfyOutputFiles(entry);
+            if (!files.isEmpty()) break;
+        }
+        if (timer.elapsed() >= 600000) break;
+        QThread::msleep(transport ? 1 : 1500);
+    }
+    need(!files.isEmpty(), "ComfyUI 没有返回图片结果");
+    const auto file = files.first().toObject();
+    QUrl view(cleanBase(provider.baseUrl) + "/view");
+    QUrlQuery query;
+    query.addQueryItem("filename", file["filename"].toString());
+    query.addQueryItem("subfolder", file["subfolder"].toString());
+    query.addQueryItem("type", file["type"].toString("output"));
+    view.setQuery(query);
+    const auto response = request("GET", view, {}, {});
+    need(response.status >= 200 && response.status < 300 && !response.body.isEmpty(), "ComfyUI 图片下载失败");
+    Result result;
+    result.providerId = provider.id;
+    result.model = provider.model;
+    result.encoding = "bytes";
+    result.bytes = response.body;
+    result.mime = "image/png";
+    result.receipt = Object{{"provider_id", provider.id}, {"prompt_id", promptId}, {"size", size}, {"ratio", ratio}};
+    return result;
+}
+Object testLocalLlm(const LocalProviders::Provider &provider, const Transport &transport) {
+    need(provider.protocol == "ollama" || provider.protocol == "lmstudio" || provider.protocol == "openai-chat",
+         "当前线路不是本地 LLM 线路");
+    const auto request = transport ? transport : realRequest;
+    const auto path = provider.protocol == "ollama" ? "/api/tags" : "/v1/models";
+    const auto response = request("GET", QUrl(cleanBase(provider.baseUrl) + path), {}, {});
+    need(response.status >= 200 && response.status < 300, "本地 LLM 连接失败，请确认服务已启动");
+    const auto document = QJsonDocument::fromJson(response.body).object();
+    Array models;
+    if (provider.protocol == "ollama") {
+        for (const auto &value : document["models"].toArray())
+            if (value.toObject()["name"].isString()) models.append(value.toObject()["name"]);
+    } else {
+        for (const auto &value : document["data"].toArray())
+            if (value.toObject()["id"].isString()) models.append(value.toObject()["id"]);
+    }
+    need(!models.isEmpty(), "本地 LLM 没有返回可用模型");
+    return Object{{"protocol", provider.protocol}, {"models", models}};
+}
+Object testComfy(const LocalProviders::Provider &provider, const Transport &transport) {
+    need(provider.protocol == "comfyui", "当前线路不是 ComfyUI 线路");
+    const auto request = transport ? transport : realRequest;
+    const auto response = request("GET", QUrl(cleanBase(provider.baseUrl) + "/system_stats"), {}, {});
+    need(response.status >= 200 && response.status < 300, "ComfyUI 连接失败，请确认本机服务已启动");
+    const auto document = QJsonDocument::fromJson(response.body).object();
+    need(!document.isEmpty(), "ComfyUI 返回的系统状态无效");
+    return document;
+}
+QString submitComfy(const LocalProviders::Provider &provider, const Object &workflow, const Transport &transport) {
+    need(provider.protocol == "comfyui", "当前线路不是 ComfyUI 线路");
+    need(!workflow.isEmpty(), "ComfyUI workflow 为空");
+    const QUrl url(cleanBase(provider.baseUrl) + "/prompt");
+    need(url.isValid(), "ComfyUI 地址无效");
+    const auto request = transport ? transport : realRequest;
+    const auto response = request("POST", url, json(Object{{"prompt", workflow}}),
+                                  ProtectedDirector::Headers{{"content-type", "application/json"}});
+    need(response.status >= 200 && response.status < 300, "ComfyUI 拒绝了工作流提交");
+    const auto body = QJsonDocument::fromJson(response.body).object();
+    const auto id = body["prompt_id"].toString();
+    need(!id.isEmpty(), "ComfyUI 没有返回 prompt_id");
+    return id;
+}
+Object bindComfyWorkflow(const Object &workflow, const Object &bindings, const Object &values) {
+    Object result = workflow;
+    for (auto it = bindings.begin(); it != bindings.end(); ++it) {
+        if (!values.contains(it.key())) continue;
+        const auto parts = it.value().toString().split('.', Qt::SkipEmptyParts);
+        need(parts.size() >= 2, "ComfyUI 绑定路径无效");
+        need(setPath(result, parts, values[it.key()]), "ComfyUI 绑定字段不存在");
+    }
+    return result;
+}
+
+Array comfyOutputFiles(const Object &history) {
+    Array files;
+    const auto outputs = history["outputs"].toObject();
+    for (auto node = outputs.begin(); node != outputs.end(); ++node) {
+        for (const auto &value : node.value().toObject()["images"].toArray()) {
+            const auto image = value.toObject();
+            if (!image["filename"].isString() || image["filename"].toString().isEmpty()) continue;
+            files.append(Object{{"filename", image["filename"]}, {"subfolder", image["subfolder"].toString()},
+                                {"type", image["type"].toString("output")}});
+        }
+    }
+    return files;
+}
+Array runTests() {
+    Array checks;
+    auto test = [&](const QString &name, const std::function<void()> &run) {
+        try { run(); checks.append(Object{{"name", name}, {"passed", true}}); }
+        catch (const std::exception &failure) {
+            checks.append(Object{{"name", name}, {"passed", false}, {"error", QString::fromUtf8(failure.what())}});
+        }
+    };
+    QTemporaryDir directory;
+    Store store(directory.path());
+    const auto defaultProvider = LocalProviders::Provider::fromJson(LocalProviders::defaults().first().toObject());
+    LocalProviders::save(store, LocalProviders::defaults());
+    LocalProviders::setKey(store, defaultProvider.id, "test-key");
+
+    test("json-media 请求按 H3 契约编译并截断 prompt", [&] {
+        QUrl seenUrl;
+        QByteArray seenBody, seenAuth;
+        const auto transport = [&](const QByteArray &method, const QUrl &url, const QByteArray &body,
+                                   const ProtectedDirector::Headers &headers) {
+            need(method == "POST", "请求方法错误");
+            seenUrl = url;
+            seenBody = body;
+            seenAuth = headers.value("authorization");
+            ProtectedDirector::Response response;
+            response.status = 200;
+            response.body = R"({"data":[{"url":"https://cdn.example/image.jpg"}]})";
+            return response;
+        };
+        const auto result = LocalMedia::image(store, defaultProvider, QString(2000, 'x'), "2k-9_16", "jpeg", transport);
+        need(seenUrl.host() == "www.zizidonghua.com" && seenUrl.path() == "/v8/images/generations", "请求地址错误");
+        need(seenAuth == "Bearer test-key", "认证头错误");
+        const auto body = QJsonDocument::fromJson(seenBody).object();
+        need(body["model"] == "minimax-h3-image" && body["resolution"] == "2k" && body["aspect_ratio"] == "9:16",
+             "H3 请求字段错误");
+        need(body["prompt"].toString().size() == 900, "prompt 未按线路能力截断");
+        need(result.encoding == "url" && result.value.endsWith("image.jpg"), "图片结果解析错误");
+    });
+    test("base64 图片结果可解码", [&] {
+        const auto transport = [](const QByteArray &, const QUrl &, const QByteArray &,
+                                  const ProtectedDirector::Headers &) {
+            ProtectedDirector::Response response;
+            response.status = 200;
+            response.body = R"({"data":[{"b64_json":"aGVsbG8="}]})";
+            return response;
+        };
+        const auto result = LocalMedia::image(store, defaultProvider, "cat", "1k-1_1", "png", transport);
+        need(result.encoding == "base64" && result.bytes == "hello" && result.mime == "image/png", "base64 图片解析错误");
+    });
+    test("供应商错误映射为可读失败", [&] {
+        const auto transport = [](const QByteArray &, const QUrl &, const QByteArray &,
+                                  const ProtectedDirector::Headers &) {
+            ProtectedDirector::Response response;
+            response.status = 401;
+            response.body = R"({"error":{"message":"invalid api key"}})";
+            return response;
+        };
+        bool failed = false;
+        try { LocalMedia::image(store, defaultProvider, "cat", "1k-1_1", "jpeg", transport); }
+        catch (const std::exception &error) {
+            failed = true;
+            need(QString::fromUtf8(error.what()).contains("invalid api key"), "错误原因未透出");
+        }
+        need(failed, "401 未被拒绝");
+    });
+    test("缺少密钥与无效画幅在联网前被拒绝", [&] {
+        LocalProviders::remove(store, defaultProvider.id);
+        LocalProviders::save(store, LocalProviders::defaults());
+        bool failed = false;
+        try { LocalMedia::image(store, defaultProvider, "cat", "1k-1_1", "jpeg", {}); }
+        catch (...) { failed = true; }
+        need(failed, "缺少密钥未拒绝");
+        LocalProviders::setKey(store, defaultProvider.id, "test-key");
+        failed = false;
+        try { LocalMedia::image(store, defaultProvider, "cat", "9k-2_3", "jpeg", {}); }
+        catch (...) { failed = true; }
+        need(failed, "无效规格未拒绝");
+    });
+    test("ComfyUI workflow 绑定与输出解析", [&] {
+        Object workflow{{"3", Object{{"inputs", Object{{"seed", 1}}}}},
+                        {"5", Object{{"inputs", Object{{"width", 512}, {"height", 512}}}}},
+                        {"6", Object{{"inputs", Object{{"text", QString()}}}}}};
+        const auto bound = LocalMedia::bindComfyWorkflow(workflow,
+            Object{{"prompt", "6.inputs.text"}, {"width", "5.inputs.width"}, {"seed", "3.inputs.seed"}},
+            Object{{"prompt", "a cat"}, {"width", 1024}, {"seed", 42}});
+        need(bound["6"].toObject()["inputs"].toObject()["text"] == "a cat", "prompt 未绑定");
+        need(bound["5"].toObject()["inputs"].toObject()["width"] == 1024, "width 未绑定");
+        need(bound["3"].toObject()["inputs"].toObject()["seed"] == 42, "seed 未绑定");
+        const auto files = LocalMedia::comfyOutputFiles(Object{{"outputs", Object{{"9",
+            Object{{"images", Array{Object{{"filename", "out.png"}, {"subfolder", ""}, {"type", "output"}}}}}}}}});
+        need(files.size() == 1 && files.first().toObject()["filename"] == "out.png", "ComfyUI 输出解析错误");
+    });    test("ComfyUI 提交返回 prompt_id", [&] {
+        LocalProviders::Provider provider;
+        provider.id = "comfy"; provider.protocol = "comfyui"; provider.baseUrl = "http://127.0.0.1:8188";
+        const auto transport = [](const QByteArray &method, const QUrl &url, const QByteArray &body,
+                                  const ProtectedDirector::Headers &) {
+            need(method == "POST" && url.path() == "/prompt", "ComfyUI 提交路径错误");
+            need(QJsonDocument::fromJson(body).object()["prompt"].isObject(), "ComfyUI workflow 未提交");
+            ProtectedDirector::Response response;
+            response.status = 200;
+            response.body = R"({"prompt_id":"abc123","number":1})";
+            return response;
+        };
+        need(LocalMedia::submitComfy(provider, Object{{"1", Object{}}}, transport) == "abc123", "prompt_id 解析失败");
+    });    test("ComfyUI 完整提交轮询下载", [&] {
+        LocalProviders::Provider provider;
+        provider.id = "comfy"; provider.protocol = "comfyui"; provider.baseUrl = "http://127.0.0.1:8188";
+        int calls = 0;
+        const auto transport = [&](const QByteArray &method, const QUrl &url, const QByteArray &body,
+                                   const ProtectedDirector::Headers &) {
+            calls++;
+            ProtectedDirector::Response response;
+            if (url.path() == "/prompt") { response.status = 200; response.body = R"({"prompt_id":"p1"})"; }
+            else if (url.path() == "/history/p1") { response.status = 200;
+                response.body = R"({"p1":{"outputs":{"9":{"images":[{"filename":"o.png","subfolder":"","type":"output"}]}}}})"; }
+            else if (url.path() == "/view") { response.status = 200; response.body = "PNG"; }
+            else { response.status = 404; }
+            return response;
+        };
+        const auto result = LocalMedia::comfyuiImage(store, provider, "cat", "1k-16_9",
+            Object{{"6", Object{{"inputs", Object{{"text", QString()}}}}}},
+            Object{{"prompt", "6.inputs.text"}}, transport);
+        need(result.bytes == "PNG" && result.receipt["prompt_id"] == "p1", "ComfyUI 图片结果错误");
+        need(calls >= 3, "ComfyUI 未完成提交-轮询-下载");
+    });    test("ComfyUI 连接测试读取 system_stats", [&] {
+        LocalProviders::Provider provider;
+        provider.id = "comfy"; provider.protocol = "comfyui"; provider.baseUrl = "http://127.0.0.1:8188";
+        const auto transport = [](const QByteArray &method, const QUrl &url, const QByteArray &,
+                                  const ProtectedDirector::Headers &) {
+            need(method == "GET" && url.path() == "/system_stats", "ComfyUI 连接测试路径错误");
+            ProtectedDirector::Response response;
+            response.status = 200;
+            response.body = R"({"system":{"os":"nt"},"devices":[{"name":"cuda:0"}]})";
+            return response;
+        };
+        const auto status = LocalMedia::testComfy(provider, transport);
+        need(status["devices"].toArray().first().toObject()["name"] == "cuda:0", "ComfyUI 系统状态解析失败");
+    });    test("本地 LLM 模型列表解析", [&] {
+        LocalProviders::Provider provider;
+        provider.id = "local"; provider.protocol = "ollama"; provider.baseUrl = "http://127.0.0.1:11434";
+        const auto transport = [](const QByteArray &method, const QUrl &url, const QByteArray &,
+                                  const ProtectedDirector::Headers &) {
+            need(method == "GET" && url.path() == "/api/tags", "Ollama 模型列表路径错误");
+            ProtectedDirector::Response response;
+            response.status = 200;
+            response.body = R"({"models":[{"name":"qwen2.5:32b"},{"name":"llama3.3"}]})";
+            return response;
+        };
+        const auto info = LocalMedia::testLocalLlm(provider, transport);
+        need(info["models"].toArray().size() == 2 && info["models"].toArray().first() == "qwen2.5:32b",
+             "本地 LLM 模型列表解析失败");
+    });    return checks;
+}
+
+} // namespace LocalMedia
+
+
+
+
+
+
+
+
+
+
+
+

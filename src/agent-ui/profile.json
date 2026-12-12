@@ -1,0 +1,10 @@
+[
+  {"id":"ui-brand-official","disabled":true},
+  {"id":"ui-settings-general","disabled":true},
+  {"id":"ui-settings-account","disabled":true},
+  {"id":"ui-account-notifications","disabled":true},
+  {"id":"ui-message-feedback","disabled":true},
+  {"id":"ui-settings-plugin-inventory","disabled":true},
+  {"id":"ui-plugin-manager","disabled":true},
+  {"id":"ui-cordis","disabled":true}
+]

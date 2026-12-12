@@ -1,0 +1,391 @@
+{
+  "checked_at": "2026-12-03T08:18:44.617Z",
+  "models": [
+    {
+      "id": "m-e8109d419a64ac93",
+      "name": "MiniMax M2.5",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-d0024d0473e5bbe2",
+      "name": "Seedance 2.5 1080p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-994fa5052fdaf561",
+      "name": "Seedance 2.5 480p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-3d7ef34e0e065c75",
+      "name": "Seedance 2.5 720p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-2ee8a13ed9668386",
+      "name": "Seedance 2.5 flash 480p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-5eb357c085f23b6b",
+      "name": "Seedance 2.5 flash 720p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-62a0adabcbd7a2ff",
+      "name": "Seedance 2.5 优惠版 1080p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-3d07abac32074296",
+      "name": "Seedance 2.5 优惠版 720p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-d80870ace325ec0f",
+      "name": "Seedream 5 0 260128",
+      "category": "image-generation",
+      "capability": "image-generation",
+      "reference": true,
+      "size": "自定义宽高"
+    },
+    {
+      "id": "m-d11faee50c9e71a8",
+      "name": "eleven_multilingual_v2",
+      "category": "audio-speech",
+      "capability": "audio-speech"
+    },
+    {
+      "id": "m-168028c88e90487a",
+      "name": "eleven_text_to_sound_v2",
+      "category": "sound-generation",
+      "capability": "sound-generation"
+    },
+    {
+      "id": "m-21b706627a89b3b4",
+      "name": "glm 5",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-488fa616fec7e05c",
+      "name": "glm 5.1",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-f2551085216c6af7",
+      "name": "glm 5.2",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-83fa1cee4e8a9d73",
+      "name": "glm 5.3",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-e62af184ac9a24d0",
+      "name": "glm 5.3 flash",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-f798b7fbd3bd9059",
+      "name": "indextts2 v1",
+      "category": "audio-speech",
+      "capability": "audio-speech"
+    },
+    {
+      "id": "m-8a03272de1433933",
+      "name": "kimi k2.5",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-e7213d3fdbe737ba",
+      "name": "kimi k2.7 code",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-7bc6f358295a17c9",
+      "name": "kimi k3",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-fdcf08e8a51d62e6",
+      "name": "MiniMax H3 image",
+      "category": "image-generation",
+      "capability": "image-generation",
+      "reference": true,
+      "max_references": 3,
+      "size": "1K / 2K / 4K"
+    },
+    {
+      "id": "m-8ac323e2507ed5eb",
+      "name": "music 2.6",
+      "category": "music-generation",
+      "capability": "music-generation"
+    },
+    {
+      "id": "m-8a34da2202de49f1",
+      "name": "qwen audio 3.0 asr flash",
+      "category": "llm-chat",
+      "capability": "transcription"
+    },
+    {
+      "id": "m-68af6602ff32300a",
+      "name": "qwen flash character",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-0965f437f8f31c18",
+      "name": "Qwen Image 3.0",
+      "category": "image-generation",
+      "capability": "image-generation",
+      "reference": true,
+      "max_references": 3,
+      "size": "自定义宽高"
+    },
+    {
+      "id": "m-34cda671d2c2474d",
+      "name": "Qwen Image 3.0 pro 1k",
+      "category": "image-generation",
+      "capability": "image-generation",
+      "reference": true,
+      "max_references": 3,
+      "size": "1K"
+    },
+    {
+      "id": "m-66a48c6840826b92",
+      "name": "Qwen Image 3.0 pro 2k",
+      "category": "image-generation",
+      "capability": "image-generation",
+      "reference": true,
+      "max_references": 3,
+      "size": "2K"
+    },
+    {
+      "id": "m-0e1c8e16a26b35f3",
+      "name": "qwen vl ocr",
+      "category": "llm-chat",
+      "capability": "ocr"
+    },
+    {
+      "id": "m-1d4105b5535cad7d",
+      "name": "qwen3 vl plus",
+      "category": "llm-chat",
+      "capability": "multimodal-chat"
+    },
+    {
+      "id": "m-01fc55f199a38fee",
+      "name": "qwen3.5 plus",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-ac4ecb8787014e46",
+      "name": "qwen3.6 plus",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-d29bb3aefe97e647",
+      "name": "qwen3.7 max",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-b5e5bd0a2d6dfcec",
+      "name": "qwen3.7 plus",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-c1056f6b72ca7855",
+      "name": "qwen3.8 flash",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-91da735e1d1d1fd0",
+      "name": "qwen3.8 max",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-0dce240d137e117f",
+      "name": "qwen3.8 omni flash",
+      "category": "llm-chat",
+      "capability": "multimodal-chat"
+    },
+    {
+      "id": "m-70f7952ab0545e50",
+      "name": "qwen4 max",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-e1f314185b61a0fc",
+      "name": "tongyi embedding vision plus 2026 03 06",
+      "category": "embeddings",
+      "capability": "embeddings"
+    },
+    {
+      "id": "m-a935f2c6324609dd",
+      "name": "Wan 3.0 i2v 1080p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-e49c67e539068819",
+      "name": "Wan 3.0 i2v 480p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-62cc6d82bcd2417b",
+      "name": "Wan 3.0 i2v 720p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-f89d95036793df47",
+      "name": "Wan 3.0 prime i2v 1080p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-2a7255198e8f5a68",
+      "name": "Wan 3.0 prime i2v 480p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-46e6be1b4537c673",
+      "name": "Wan 3.0 prime i2v 720p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-2b5745418a89e8f8",
+      "name": "Wan 3.0 prime r2v 1080p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-48c00820aa990186",
+      "name": "Wan 3.0 prime r2v 480p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-bea9c7bb29d10ed6",
+      "name": "Wan 3.0 prime r2v 720p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-c3b0c75db7acfb99",
+      "name": "Wan 3.0 prime t2v 1080p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-fb80393f83d4bd6c",
+      "name": "Wan 3.0 prime t2v 480p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-348dcef01ff930e5",
+      "name": "Wan 3.0 prime t2v 720p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-bea3bec3ca08d077",
+      "name": "Wan 3.0 r2v 1080p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-4f198e017b7813b0",
+      "name": "Wan 3.0 r2v 480p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-c785001f6d024ae6",
+      "name": "Wan 3.0 r2v 720p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-44ac8d8c7caa4286",
+      "name": "Wan 3.0 t2v 1080p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-360bc2dc8ea5581e",
+      "name": "Wan 3.0 t2v 480p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-18bc15892e206d89",
+      "name": "Wan 3.0 t2v 720p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-91b6f5a8f97d986f",
+      "name": "xiaomi/mimo v2.5 pro",
+      "category": "llm-chat",
+      "capability": "llm-chat"
+    },
+    {
+      "id": "m-5708110848358eec",
+      "name": "MiniMax H3 1080p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-dfa76a588c1cf356",
+      "name": "MiniMax H3 2k",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-21a161ffdf055181",
+      "name": "MiniMax H3 480p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-6a2dc2d3f78eca34",
+      "name": "MiniMax H3 720p",
+      "category": "video-generation",
+      "capability": "video-generation"
+    },
+    {
+      "id": "m-af1947110c2ce212",
+      "name": "MiniMax H3 fast",
+      "category": "video-generation",
+      "capability": "video-generation"
+    }
+  ]
+}

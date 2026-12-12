@@ -1,0 +1,2 @@
+#pragma once
+inline constexpr char LicensePublicKeyHex[] = "45435331200000005c61f4b27e9f39aaebd257a1ad5b29ab5816b27681ef1903a41ee11ee203507fc09d86e9dc21339a4755aeabdb74b5272af449139b13d8eaccddec25550f70ec";

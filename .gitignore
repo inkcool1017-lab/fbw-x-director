@@ -1,0 +1,140 @@
+# ---------------------------------------------------------------------------
+# FBW-X Director · 开源仓库忽略规则
+# 目标：源码、资源、文档、脚本可入库；构建产物、运行数据、凭据、发布包一律不入库。
+# ---------------------------------------------------------------------------
+
+# 构建目录（CMake / Ninja / Visual Studio）
+/build/
+/build-*/
+/out/
+/cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CMakeUserPresets.json
+.ninja_deps
+.ninja_log
+build.ninja
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.res
+*.tlog
+*.iobj
+*.ipdb
+*.obj.enc
+
+# 发布包与打包中间产物（安装包不进 Git，也不使用 LFS）
+/packaging/output/
+/packaging/*.nsi.tmp
+/*.7z
+/*.tar.xz
+/*.zip
+!/docs/**/*.zip
+
+# 可执行文件与运行库（由发布包或本机构建提供）
+*.exe
+*.dll
+*.msi
+*.msix
+*.cab
+*.appx
+*.appxbundle
+*.msixbundle
+
+# 运行数据（项目库、媒体、缓存、日志都写在这里）
+/user-data/
+/data-location.txt
+/private/
+/local-config/
+/acceptance/
+/runtime/
+/dependencies/
+/third-party/
+
+# 依赖目录
+node_modules/
+**/node_modules/
+pnpm-store/
+.npm/
+.yarn/
+/vendor/
+
+# 临时目录与中间文件
+/tmp/
+/temp/
+/scratch/
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+*~
+*.swp
+*.part
+*.part[0-9][0-9]
+*.crdownload
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# 日志与诊断
+*.log
+*.log.*
+/logs/
+/log/
+diagnostics/
+*.dmp
+*.etl
+*.trace
+*.stackdump
+
+# 密钥、证书、凭据（任何情况下都不要提交）
+*.pem
+*.key
+*.pfx
+*.p12
+*.pfx.bak
+*.p8
+*.jks
+*.keystore
+*.crt
+id_rsa*
+id_ed25519*
+.env
+.env.*
+*.env
+secrets.json
+credentials.json
+*.secret
+*.secrets
+api-key*.txt
+token*.txt
+
+# 本地数据库与数据文件
+*.sqlite3
+*.sqlite
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-journal
+!**/*.db.example
+
+# 编辑器与系统
+.vs/
+.vscode/
+.idea/
+*.code-workspace
+*.user
+*.userosscache
+*.suo
+.cache/
+.clangd/
+compile_commands.json
