@@ -1259,6 +1259,13 @@ void Window::buildWorkspace() {
     newProjectButton->setProperty("chip", true);
     newProjectButton->setFixedHeight(30);
     h->addWidget(newProjectButton);
+    auto providerButton = button("模型线路", [this] { ProviderSettingsDialog dialog(store_, this); dialog.exec(); });
+    providerButton->setObjectName("workspaceProviders");
+    providerButton->setAccessibleName("模型线路");
+    providerButton->setToolTip("配置本地模型线路与密钥");
+    providerButton->setProperty("chip", true);
+    providerButton->setFixedHeight(30);
+    h->addWidget(providerButton);
     pageCode_ = label("", "workspacePath");
     pageCode_->setWordWrap(false);
     pageCode_->hide();
