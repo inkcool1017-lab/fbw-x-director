@@ -18,13 +18,11 @@ jobs:
           Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" -OutFile webview2.nupkg
           Expand-Archive -Path webview2.nupkg -DestinationPath dependencies/webview2-1.0.2903.40 -Force
 
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: "6.8.3"
-          host: windows
-          target: desktop
-          arch: win64_msvc2022_64
-          modules: "qtmultimedia qtsvg"
+      - name: Install Qt 6.8.3 via aqt
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade aqtinstall
+          aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia qtsvg --outputdir "$env:GITHUB_WORKSPACE\Qt"
 
       - uses: ilammy/msvc-dev-cmd@v1
 
@@ -32,7 +30,8 @@ jobs:
         shell: pwsh
         run: >
           cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DFBWX_WEBVIEW2_DIR="${{ github.workspace }}/dependencies/webview2-1.0.2903.40"
+          -DCMAKE_PREFIX_PATH="$env:GITHUB_WORKSPACE/Qt/6.8.3/msvc2022_64"
+          -DFBWX_WEBVIEW2_DIR="$env:GITHUB_WORKSPACE/dependencies/webview2-1.0.2903.40"
 
       - name: Build
         run: cmake --build build
