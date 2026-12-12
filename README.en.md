@@ -1,4 +1,4 @@
-[中文](README.md) | English
+﻿[中文](README.md) | English
 
 # FBW-X Director
 
@@ -98,7 +98,7 @@ Download from [Releases](https://github.com/inkcool1017-lab/fbw-x-director/relea
 | `FBW-X-Director-0.13.x-Setup.exe` | ~257 MB | Full install with runtime dependencies and harness |
 | `FBW-X-Director-0.13.x-在线更新包.exe` | ~31 MB | Incremental update for existing 0.13.x users |
 
-Current source version: **0.13.1**. Default install path: `%LOCALAPPDATA%\Programs\FBW-X Director`.
+Current source version: **0.13.2**. Default install path: `%LOCALAPPDATA%\Programs\FBW-X Director`.
 
 ### Configure H3 Image
 
@@ -181,10 +181,10 @@ fbw-x-director/
 
 ## Project Status
 
-- Version: **0.13.1** (development line)
-- Native self-tests: **632 passed, 0 failed**
+- Version: **0.13.2** (development line)
+- Native self-tests: **635 passed, 0 failed**
 - Updater tests: **55 passed, 0 failed**
-- The 0.13.1 full installer (257,619,636 bytes) and online update package (31,021,922 bytes) have been published to [GitHub Release v0.13.1](https://github.com/inkcool1017-lab/fbw-x-director/releases/tag/v0.13.1); SHA-256 checksums are available on the Release page and in `docs/`
+- The 0.13.2 full installer (257,619,636 bytes) and online update package (31,021,922 bytes) have been published to [GitHub Release v0.13.2](https://github.com/inkcool1017-lab/fbw-x-director/releases/tag/v0.13.2); SHA-256 checksums are available on the Release page and in `docs/`
 - Verified locally: login-free startup, default route persistence, project deletion
 
 Outstanding items are tracked in [docs/ROADMAP.md](docs/ROADMAP.md): final removal of cloud-dependency code, clean Windows fresh-install acceptance testing, repository split, and release process hardening.

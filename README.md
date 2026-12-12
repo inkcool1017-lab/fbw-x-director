@@ -96,7 +96,7 @@ FBW-X Director 是一个本地优先的 AI 影视导演工作台。它把项目�
 | `FBW-X-Director-0.13.x-Setup.exe` | 约 257 MB | 完整安装，包含运行库与运行时 |
 | `FBW-X-Director-0.13.x-在线更新包.exe` | 约 31 MB | 已有 0.13.x 用户增量更新 |
 
-当前源码版本：**0.13.1**。安装路径默认在 `%LOCALAPPDATA%\Programs\FBW-X Director`。
+当前源码版本：**0.13.2**。安装路径默认在 `%LOCALAPPDATA%\Programs\FBW-X Director`。
 
 ### 配置 H3 图片
 
@@ -179,10 +179,10 @@ fbw-x-director/
 
 ## 项目状态
 
-- 版本：**0.13.1**（开发线）
-- 原生自测：**632 项通过，0 失败**
+- 版本：**0.13.2**（开发线）
+- 原生自测：**635 项通过，0 失败**
 - 更新器测试：**55 项通过，0 失败**
-- 0.13.1 完整安装包（257,619,636 字节）与在线更新包（31,021,922 字节）已发布到 [GitHub Release v0.13.1](https://github.com/inkcool1017-lab/fbw-x-director/releases/tag/v0.13.1)，SHA-256 见 Release 页面与 `docs/`
+- 0.13.2 完整安装包（257,619,636 字节）与在线更新包（31,021,922 字节）已发布到 [GitHub Release v0.13.2](https://github.com/inkcool1017-lab/fbw-x-director/releases/tag/v0.13.2)，SHA-256 见 Release 页面与 `docs/`
 - 本机验证：无登录启动、默认线路落库、项目删除
 
 尚未完成的部分写在 [docs/ROADMAP.md](docs/ROADMAP.md)：云端依赖代码的最终清除、干净 Windows 全新安装验收、仓库拆分与发布流程固化。
@@ -226,4 +226,5 @@ fbw-x-director/
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 - 安全问题：[SECURITY.md](SECURITY.md)
 - 文档索引：[docs/](docs/)
+
 
