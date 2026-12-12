@@ -5,24 +5,24 @@
   "channel": "stable",
   "version": "0.13.3",
   "minimum_version": "0.12.0",
-  "published_at": "2026-12-12T15:19:42Z",
+  "published_at": "2026-12-12T15:21:14Z",
   "notes": [
     "零云端开源版：GitHub + jsDelivr 静态分发。",
     "本地模式禁用云端 Agent、计费与支持报告上传。",
     "旧 0.12.x 登录版服务端冻结保留。"
   ],
-  "bytes": 30962440,
-  "sha256": "dbbed30aae5542a5707af560ffcb481c557b1dbd65b339716f64173aeb6dc624",
+  "bytes": 30966198,
+  "sha256": "2a52c751a48fed0e9ac503138bce5aeeea8fef4a074abbcb217649db8574af8e",
   "parts": [
     {
-      "url": "https://cdn.jsdelivr.net/gh/inkcool1017-lab/fbw-x-director@updates/v2/FBW-X-Director-0.13.3-Windows-x64-Setup.exe.part01",
-      "sha256": "cf2c684fdf66a4a1f18cf0da4aaf625c7e640525a0e630214e25806f1b07290e",
+      "url": "https://cdn.jsdelivr.net/gh/inkcool1017-lab/fbw-x-director@v0.13.3/v2/FBW-X-Director-0.13.3-Windows-x64-Setup.exe.part01",
+      "sha256": "e8ea44213dc6c098abf05d00e9e75747bb0a9280c329072729d5744acce63632",
       "bytes": 16777216
     },
     {
-      "url": "https://cdn.jsdelivr.net/gh/inkcool1017-lab/fbw-x-director@updates/v2/FBW-X-Director-0.13.3-Windows-x64-Setup.exe.part02",
-      "sha256": "6dabe0bb8b8a17492cac650480b4538a2ff24c80539db03a8be9e5e5144ca53e",
-      "bytes": 14185224
+      "url": "https://cdn.jsdelivr.net/gh/inkcool1017-lab/fbw-x-director@v0.13.3/v2/FBW-X-Director-0.13.3-Windows-x64-Setup.exe.part02",
+      "sha256": "292083a3523b8c87648005cdb62dc82563355356e7e98eec0f635b164a523837",
+      "bytes": 14188982
     }
   ]
 }
