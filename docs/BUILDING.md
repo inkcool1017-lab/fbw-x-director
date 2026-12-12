@@ -1,4 +1,6 @@
-# 构建
+﻿# 构建
+
+[中文](BUILDING.md) | [English](BUILDING.en.md)
 
 ## 目标环境
 
@@ -85,3 +87,4 @@ build/FBWX-Install.exe
 **本地 LLM 不出现**
 
 确认线路输出类型为 `chat`，协议为 `ollama` / `lmstudio` / `openai-chat`，然后重新打开设置页。
+

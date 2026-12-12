@@ -1,4 +1,6 @@
-# 架构
+﻿# 架构
+
+[中文](ARCHITECTURE.md) | [English](ARCHITECTURE.en.md)
 
 FBW-X Director 由五个边界清晰的部分组成：
 
@@ -91,3 +93,4 @@ Qt 6 / C++20 应用，负责：
 ```
 
 全程不经过 FBW-X 云网关。更新检查是唯一默认访问 `frivolous.top` 的静态请求。
+

@@ -1,4 +1,6 @@
-# BYOK 配置
+﻿# BYOK 配置
+
+[中文](BYOK.md) | [English](BYOK.en.md)
 
 BYOK = Bring Your Own Key。FBW-X Director 不保存中心密钥、不代理供应商请求，每条线路由用户自己创建。
 
@@ -95,3 +97,4 @@ LM Studio：
 - LM Studio / OpenAI：`GET /v1/models`
 
 导演 harness 会选择第一条已配置的 chat 线路作为用户 LLM profile。
+

@@ -1,4 +1,6 @@
-# 贡献指南
+﻿# 贡献指南
+
+[中文](CONTRIBUTING.md) | [English](CONTRIBUTING.en.md)
 
 ## 开始之前
 
@@ -48,3 +50,4 @@ cmake --build build --config Release
 - 线路类型（不要贴 key）
 - 任务号或错误回执
 - 可复现步骤
+
