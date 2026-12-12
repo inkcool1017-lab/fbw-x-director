@@ -3,26 +3,27 @@
   "product": "FBW-X Director",
   "platform": "windows-x64",
   "channel": "stable",
-  "version": "0.13.3",
+  "version": "0.13.4",
   "minimum_version": "0.12.0",
-  "published_at": "2026-12-12T15:22:12Z",
+  "published_at": "2026-12-12T16:34:01Z",
   "notes": [
-    "零云端开源版：GitHub + jsDelivr 静态分发。",
-    "本地模式禁用云端 Agent、计费与支持报告上传。",
+    "工作区直接提供模型线路入口。",
+    "安装器卸载首次失败自动重试。",
+    "零云端：更新走 GitHub + jsDelivr 静态分发。",
     "旧 0.12.x 登录版服务端冻结保留。"
   ],
-  "bytes": 30965441,
-  "sha256": "5aa94575feeb056634e1d1b1e5cb80821bdff91cab9052180ef0bf12460485a9",
+  "bytes": 30966206,
+  "sha256": "3b9e190c02bceed504bda36fad6c4f6f0be62a5e04ee77251dc25062f3516890",
   "parts": [
     {
-      "url": "https://cdn.jsdelivr.net/gh/inkcool1017-lab/fbw-x-director@updates-v0.13.3/v2/FBW-X-Director-0.13.3-Windows-x64-Setup.exe.part01",
-      "sha256": "465a610811f2500c6e456d6cc0c8bffd1b3ece973a2b80c675ad27b69dcb96eb",
+      "url": "https://cdn.jsdelivr.net/gh/inkcool1017-lab/fbw-x-director@updates-v0.13.4/v2/FBW-X-Director-0.13.4-Windows-x64-Setup.exe.part01",
+      "sha256": "66a8586439ac4b324b30ebf5592f6b1c27a8ed088015e6c42d25943c9e9332a7",
       "bytes": 16777216
     },
     {
-      "url": "https://cdn.jsdelivr.net/gh/inkcool1017-lab/fbw-x-director@updates-v0.13.3/v2/FBW-X-Director-0.13.3-Windows-x64-Setup.exe.part02",
-      "sha256": "da59a74bef7e6057a58bae565e4f220b968c0f6b937dbdb43fb40f216068b57f",
-      "bytes": 14188225
+      "url": "https://cdn.jsdelivr.net/gh/inkcool1017-lab/fbw-x-director@updates-v0.13.4/v2/FBW-X-Director-0.13.4-Windows-x64-Setup.exe.part02",
+      "sha256": "fb3122fe2c2a73fb960caf7543fe112a45877d376b5d5386679241fc73fac5ab",
+      "bytes": 14188990
     }
   ]
 }
