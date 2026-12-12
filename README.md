@@ -2,10 +2,10 @@
 
 [中文](README.md) | [English](README.en.md)
 
-**Local-first AI film director workbench for Windows.**
+**本地优先的 AI 影视制作操作系统 · Local-first AI film production OS**
 
 <p align="center">
-  <img src="docs/assets/cover.svg" alt="FBW-X Director" width="760" />
+  <img src="docs/assets/cover.svg" alt="FBW-X Director" width="820" />
 </p>
 
 <p align="center">
@@ -17,71 +17,163 @@
   <img src="https://img.shields.io/badge/cloud-not%20required-444" alt="No cloud required" />
 </p>
 
-FBW-X Director 是一个本地优先的 AI 影视导演工作台。它把项目、资产、分镜、制作队列和媒体库放在同一张桌面上，模型线路由用户自己提供：本地 ComfyUI、Ollama、LM Studio，或任意 OpenAI 兼容 API。
+FBW-X Director 不是“又一个 AI 视频生成器”。
 
-没有账号，没有云端额度，没有中间密钥池。安装完成后直接进入工作台。
+它把影视制作拆成可管理的实体：项目、剧本、角色、场景、道具、分镜、镜头、任务、媒体、版本。模型只是其中一层，今天用 H3，明天换 ComfyUI，下周换本地 Wan，项目结构、资产身份和分镜关系都保留。
 
----
-
-## 为什么是它
-
-大多数 AI 视频工具在两端摇摆：云端 SaaS 把数据和账单都放在别人服务器上；通用聊天界面缺少影视制作需要的实体结构。FBW-X Director 选择第三条路：
-
-- **本地优先**：启动不登录，项目、资产、分镜和媒体留在本机。
-- **BYOK**：模型线路自己配，密钥自己保管，软件不代理请求。
-- **制作结构化**：项目 → 资产 → 分镜 → 制作队列 → 媒体库，不是聊天记录。
-- **本地工作流优先**：ComfyUI、Ollama、LM Studio 是一等公民，API 只是可选备份。
-- **旧版隔离**：需要登录的 0.12.x 版本继续独立运行，服务端与签名通道不受影响。
+**一句话：把模型变成你的剧组，而不是把你的项目锁进某个模型。**
 
 ---
 
-## 功能
+## 一页看懂
 
-| 模块 | 当前能力 |
+```
+故事 / 剧本
+   ↓
+世界观 · 角色 · 场景 · 道具
+   ↓
+资产母板 · 参考图 · 风格锁定
+   ↓
+分镜 · 镜头表 · 画面设计
+   ↓
+图片 / 视频 / 配音 / 音效
+   ↓
+审片 · 剪辑 · 导出 · 交付
+```
+
+这些步骤过去散落在聊天窗口、ComfyUI、网盘、表格和剪辑软件里。FBW-X Director 把它们收进一个本地项目，模型线路由用户自己提供。
+
+---
+
+## 为什么不是又一个 AI 视频工具
+
+| 常见方案 | 问题 | FBW-X Director 的做法 |
+|---|---|---|
+| 云端 SaaS 一体机 | 素材、项目、账单都在别人服务器；换模型等于换平台 | 项目在本地，模型线路自己配，换模型不搬项目 |
+| 通用 AI 聊天 | 没有项目、资产、分镜、版本概念，上下文一长就散 | 影视实体建模，任务可恢复，版本可追溯 |
+| 单点模型工具 | 只能做一张图或一段视频，前后环节断开 | 从剧本到资产、分镜、镜头、媒体、交付一条链路 |
+| 直接写 ComfyUI workflow | 灵活但门槛高，没有导演层和项目管理 | 保留 ComfyUI 自由，同时提供导演、资产、队列、回退 |
+| 模型厂商官方客户端 | 绑定单一模型，内容与密钥受平台控制 | BYOK + 本地优先，模型无关，密钥本地加密 |
+
+---
+
+## 核心差异
+
+### 1. 模型无关，不是模型套壳
+
+同一个项目可以切换：
+
+- 云端 API：ZZDH H3、OpenAI 兼容图片、Anthropic / OpenAI 导演模型
+- 本地工作流：ComfyUI
+- 本地 LLM：Ollama、LM Studio、本地 OpenAI 兼容端点
+
+切换模型不重建项目、不丢资产、不丢分镜。
+
+### 2. 本地优先，不是“本地缓存 + 云端主库”
+
+- 启动不登录
+- 项目、资产、媒体、任务、历史都在本机 SQLite 与磁盘
+- API key 使用 Windows DPAPI 加密
+- 生成请求直连用户线路，不经过 FBW-X 网关
+- 无遥测
+
+### 3. 影视实体，不是聊天记录
+
+| 实体 | 作用 |
 |---|---|
-| 启动 | 无登录、无注册，直接进入导演台 |
-| 模型线路 | 本地 Provider Registry，增删改线路，按输出类型分类 |
-| 密钥 | Windows DPAPI 加密，仅当前 Windows 用户可解密 |
-| H3 图片 | ZZDH `/v8/images/generations` 直连，提交、下载、落库 |
-| ComfyUI | workflow 字段绑定、`/prompt`、`/history`、`/view`、`/system_stats` |
-| 本地 LLM | Ollama、LM Studio、OpenAI 兼容端点，模型列表发现 |
-| 导演运行时 | 用户 LLM profile 注入本地 harness |
-| 项目 | 新建、切换、删除；项目级资产、任务、历史与画布 |
-| 资产 | 图片、视频、文档本地管理与引用 |
-| 分镜 / 镜头 | 结构化镜表、画布、镜头画面 |
-| 制作队列 | 排队、执行、任务回执、失败恢复 |
-| 媒体库 | 生成结果统一浏览、预览、采用 |
-| 更新 | `fbwx-update/2` 无签名静态清单；旧登录版独立签名通道 |
-| 扩展 | 系统层执行 skill；不修改用户原始描述 |
+| 项目 | 一部片子的完整上下文 |
+| 剧本 / 原文 | 事实来源与创作依据 |
+| 角色 / 场景 / 道具 | 身份、材质、空间、依赖关系 |
+| 资产版本 | 角色母板、参考图、候选、采用 |
+| 分镜 / 镜头 | 观看顺序、机位、动作、声音 |
+| 制作任务 | 排队、执行、回执、失败恢复 |
+| 媒体库 | 图片、视频、音频、文档与采用记录 |
+| 版本历史 | 每次保存可回溯，误操作可恢复 |
+
+### 4. 失败可恢复，不是“重新生成一次”
+
+- 任务有稳定编号
+- 提交 / 回执 / 下载分离
+- 中断后可沿原任务恢复
+- 已付费结果不重复提交
+- 项目删除会清理项目、媒体、任务、画布、历史
+
+### 5. 开源可扩展，不是封闭黑盒
+
+- AGPL-3.0
+- 模型线路是配置，不是硬编码
+- 工作流、技能、提示词包可替换
+- 服务端、计费、签名与私有密钥不进入客户端
+
+---
+
+## 能力矩阵
+
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| 无登录本地启动 | ✅ | 本地身份，直接进入工作台 |
+| 项目管理 | ✅ | 新建、切换、删除；媒体/任务/历史清理 |
+| 本地模型线路 | ✅ | Provider Registry、DPAPI 密钥、默认线路 |
+| H3 图片直连 | ✅ | `/v8/images/generations`，URL/base64 结果 |
+| ComfyUI | ✅ | workflow 绑定、提交、轮询、下载、系统状态 |
+| 本地 LLM | ✅ | Ollama / LM Studio / OpenAI 兼容，模型发现 |
+| 导演运行时 | ✅ | 用户 LLM profile 注入本地 harness |
+| 资产 / 分镜 / 镜头 | ✅ | 结构化实体与项目内引用 |
+| 制作队列 / 媒体库 | ✅ | 任务回执、媒体落库、预览 |
+| 项目删除 | ✅ | 数据库与媒体文件同步清理 |
+| 静态更新 | ✅ | `fbwx-update/2`，分块 SHA-256 |
+| 旧登录版兼容 | ✅ | 0.12.x 独立服务与签名通道 |
+| 视频 BYOK 全链路 | 🚧 | Wan3 / Seedance 适配中 |
+| 音频 / 剪辑 / 成片导出 | 🚧 | 路线图中 |
+| 资产一致性锁定 | 🚧 | 角色/场景母板、LoRA、seed |
+| 批量自动化 | 📋 | 批量分镜、自动质检、队列恢复 |
+| 插件 / 工作流市场 | 📋 | SDK 与包规范 |
+
+> 这张表按真实实现维护。未完成能力不写成“已支持”。
 
 ---
 
 ## 架构
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="Architecture" width="820" />
+  <img src="docs/assets/architecture.svg" alt="Architecture" width="860" />
 </p>
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│ Qt 6 / C++20 桌面应用                                        │
-│  项目 · 资产 · 分镜 · 制作队列 · 媒体库 · 模型线路设置       │
-├──────────────────────────────────────────────────────────────┤
-│ 本地导演运行时（harness）                                    │
-│  用户 LLM profile · 工具调用 · 任务恢复                      │
-├───────────────────┬───────────────────┬──────────────────────┤
-│ H3 / JSON media   │ ComfyUI adapter   │ OpenAI 兼容图像      │
-│ 直连 API          │ workflow + 轮询    │ 直连 API             │
-├───────────────────┴───────────────────┴──────────────────────┤
-│ 本地存储                                                     │
-│  SQLite（项目/任务/媒体/设置） · 媒体文件 · DPAPI 凭据       │
-├──────────────────────────────────────────────────────────────┤
-│ 静态分发                                                     │
-│  安装包 · fbwx-update/2 清单 · 分块 SHA-256                  │
-└──────────────────────────────────────────────────────────────┘
+Qt 6 / C++20 Desktop
+├─ 项目 / 资产 / 分镜 / 镜头 / 队列 / 媒体库
+├─ 本地导演 harness（用户 LLM profile）
+├─ Provider Adapters
+│  ├─ H3 JSON media
+│  ├─ ComfyUI
+│  ├─ OpenAI 兼容图片
+│  ├─ Ollama / LM Studio
+│  └─ 其他自定义线路
+├─ 本地存储
+│  ├─ SQLite：项目/历史/媒体/任务/画布/设置
+│  ├─ 媒体文件 / 导出
+│  └─ Windows DPAPI 凭据
+└─ 静态分发
+   ├─ 完整安装包 / 精简更新包
+   └─ fbwx-update/2 + 分块 SHA-256
 ```
 
-更完整的设计说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [docs/BYOK.md](docs/BYOK.md)。
+更多说明：
+
+- [架构设计](docs/ARCHITECTURE.md)
+- [BYOK 配置](docs/BYOK.md)
+- [构建指南](docs/BUILDING.md)
+- [路线图](docs/ROADMAP.md)
+
+---
+
+## 适合谁
+
+- 独立导演 / 编剧 / 分镜师：想把 AI 纳入自己的工作流，但不想把项目交给 SaaS
+- 小型工作室：需要多人共用一套资产与分镜规范，模型可以随时换
+- ComfyUI 用户：想要工作流之上的导演层、项目管理、任务恢复
+- 本地模型玩家：Ollama / LM Studio / 本地视频模型优先
+- 开源贡献者：想扩展 Provider、工作流、技能和模板
 
 ---
 
@@ -93,53 +185,54 @@ FBW-X Director 是一个本地优先的 AI 影视导演工作台。它把项目�
 
 | 包 | 大小 | 用途 |
 |---|---|---|
-| `FBW-X-Director-0.13.x-Setup.exe` | 约 257 MB | 完整安装，包含运行库与运行时 |
-| `FBW-X-Director-0.13.x-在线更新包.exe` | 约 31 MB | 已有 0.13.x 用户增量更新 |
+| `FBW-X-Director-0.13.x-Setup.exe` | 约 257 MB | 完整安装 |
+| `FBW-X-Director-0.13.x-Online-Update.exe` | 约 31 MB | 已有 0.13.x 更新 |
 
-当前源码版本：**0.13.2**。安装路径默认在 `%LOCALAPPDATA%\Programs\FBW-X Director`。
+当前版本：**0.13.2**。
 
-### 配置 H3 图片
+### 配置 H3
 
-1. 打开导演台，在**档案 / 作品库**页右侧工具栏点击 **模型线路**（与"检查更新""问题报告"同排）。
-2. 新增线路，协议选 `json-media`。
-3. 填写自己的 ZZDH 地址与 API key，模型填 `minimax-h3-image`。
-4. 保存后，媒体目录会出现 `local:<线路ID>`，生成任务会直接走本地直连。
+1. 打开导演台 → 档案页顶栏 **模型线路**
+2. 新增线路，协议 `json-media`
+3. 填写自己的 ZZDH 地址与 API key，模型 `minimax-h3-image`
+4. 保存后在媒体目录选择 `local:<线路ID>`
 
 ### 配置 ComfyUI
 
-1. 启动本机 ComfyUI（默认 `http://127.0.0.1:8188`）。
-2. 模型线路 → 新增 → 协议 `comfyui`，填写地址。
-3. 粘贴 workflow JSON，点 **自动绑定字段** 生成 prompt / 尺寸 / seed 绑定（识别 CLIPTextEncode、EmptyLatentImage、KSampler 节点），也可手工微调。
-4. 点 **读取模型列表** 从 `/object_info` 拉取 checkpoint / LoRA 名称填入模型下拉。
-5. 点击 **测试连接**，看到 GPU 设备即连接成功；保存后在媒体目录选择对应 `local:` 线路生成。
+1. 启动本机 ComfyUI（默认 `http://127.0.0.1:8188`）
+2. 模型线路 → 新增 → 协议 `comfyui`
+3. 粘贴 workflow JSON，填写字段绑定：
+
+```json
+{
+  "prompt": "6.inputs.text",
+  "width": "5.inputs.width",
+  "height": "5.inputs.height",
+  "seed": "3.inputs.seed"
+}
+```
+
+4. 点击 **测试连接**
+5. 保存并生成
 
 ### 配置本地 LLM
 
-1. Ollama：`ollama serve`，模型线路协议选 `ollama`，地址 `http://127.0.0.1:11434`。
-2. LM Studio：启动本地服务，协议选 `lmstudio`，地址通常是 `http://127.0.0.1:1234`。
-3. 不需要 API key；点 **读取模型列表** 拉取本地模型并填入模型下拉。
-4. 点 **设为默认导演** 把这条线路设为导演默认选路；未设默认时取第一条可用线路。
-5. 不支持工具调用的线路自动降级为纯文本导演回合。
-
-### 配置视频线路
-
-1. 协议选 `wan3` 或 `seedance`（或 `json-media` 视频），输出选 `video`。
-2. 填地址与 API key；提交 → 轮询 → 下载 → 落媒体库全在本机完成。
-3. 任务中断后重跑会沿原任务编号续查，不重复扣费；失败回执带供应商消息。
+- Ollama：`ollama serve`，协议 `ollama`，地址 `http://127.0.0.1:11434`
+- LM Studio：协议 `lmstudio`，地址通常是 `http://127.0.0.1:1234`
+- 不需要 API key；保存后本地 harness 优先使用该线路
+- 点击 **测试连接** 读取模型列表
 
 ---
 
-## 从源码构建
+## 源码构建
 
-### 依赖
+依赖：
 
 - Windows 10 / 11 x64
 - Visual Studio 2022（MSVC C++20）
 - Qt 6.8（Core / Gui / Widgets / Network / OpenGL / Sql / Multimedia）
 - CMake 3.21+、Ninja
-- ffmpeg / ffprobe（运行媒体处理与导出时使用，发布包内自带）
-
-### 构建
+- ffmpeg / ffprobe（发布包内自带）
 
 ```powershell
 cmake -S src -B build -G Ninja `
@@ -149,66 +242,60 @@ cmake -S src -B build -G Ninja `
 cmake --build build --config Release
 ```
 
-产物：
-
-- `build/FBW-X Director.exe`
-- `build/bin/tools/FBX-Updater.exe`
-
-运行时依赖、`ffmpeg.exe` 与 harness pack 由发布包提供；源码构建需要自备 Qt 与 ffmpeg。完整步骤见 [docs/BUILDING.md](docs/BUILDING.md)。
+完整步骤见 [docs/BUILDING.md](docs/BUILDING.md)。
 
 ---
 
-## 目录
+## 质量与验证
 
-```
-fbw-x-director/
-├── src/                      Qt/C++ 源码
-│   ├── agent-ui/             本地技能与工作台 UI 资源
-│   ├── branding/             图标与品牌资源
-│   ├── canvas-core/          画布核心
-│   ├── director-runtime/     本地导演运行时资源
-│   └── *.cpp / *.h           应用、存储、媒体、更新、测试
-├── docs/                     架构、BYOK、构建、路线图
-│   └── assets/               cover.svg、architecture.svg
-├── CMakeLists.txt            → src/CMakeLists.txt
-├── LICENSE                   AGPL-3.0
-└── README.md
-```
+当前 0.13.2：
+
+- 原生自测：**635 项通过，0 失败**
+- updater 测试：**55 项通过，0 失败**
+- 完整安装包与在线更新包已发布
+- 旧登录版签名通道仍正常
+- P1 干净安装验收通过：无登录、真实 H3 出图、项目删除清理、更新检查、卸载
+
+验收报告：
+
+- 安装验收结论已写入发布说明；详细日志保留在发布流程中
 
 ---
 
 ## 项目状态
 
-- 版本：**0.13.2**（开发线）
-- 原生自测：**635 项通过，0 失败**
-- 更新器测试：**55 项通过，0 失败**
-- 0.13.2 完整安装包（257,619,636 字节）与在线更新包（31,021,922 字节）已发布到 [GitHub Release v0.13.2](https://github.com/inkcool1017-lab/fbw-x-director/releases/tag/v0.13.2)，SHA-256 见 Release 页面与 `docs/`
-- 本机验证：无登录启动、默认线路落库、项目删除
+- 版本：**0.13.2**
+- 主线：本地优先 BYOK
+- 旧登录版：0.12.x，继续独立服务
+- 下一阶段：0.13.3 本地模式 Agent 分流、视频 BYOK、音频与剪辑闭环
 
-尚未完成的部分写在 [docs/ROADMAP.md](docs/ROADMAP.md)：云端依赖代码的最终清除、干净 Windows 全新安装验收、仓库拆分与发布流程固化。
+详细计划：[docs/ROADMAP.md](docs/ROADMAP.md)
 
 ---
 
 ## 旧登录版
 
-0.12.x 是需要登录的旧版本，仍在服务：
+0.12.x 需要登录，仍在服务：
 
-- 安装包、在线更新包、服务端、License、云函数与签名私钥全部保留；
-- 旧客户端继续走 `/api/desktop/updates/windows-x64` 签名通道；
-- 新版走 `/updates/v2/windows-x64.json` 无签名静态通道；
-- 两套通道互不覆盖，详见 [docs/LEGACY-CHANNEL.md](docs/LEGACY-CHANNEL.md)。
+- 安装包、在线包、服务端、License、云函数、签名私钥全部保留
+- 旧客户端继续走 `/api/desktop/updates/windows-x64` 签名通道
+- 新版走 `/updates/v2/windows-x64.json` 无签名静态通道
+- 两条通道独立，互不覆盖
+
+详见 [docs/LEGACY-CHANNEL.md](docs/LEGACY-CHANNEL.md)。
 
 ---
 
-## 密钥与隐私
+## 安全与隐私
 
-- API key 只存本地，Windows DPAPI 加密；
-- 不写日志，不进项目包，不进导出包；
-- 默认无遥测；
-- 软件不代理供应商请求，用户线路直连；
-- 提交 Issue 时不要粘贴任何 API key、token 或私有端点。
+- API key 只存本地，Windows DPAPI 加密
+- 不写日志，不进项目包，不进导出包
+- 默认无遥测
+- 生成请求直连用户线路，不经过 FBW-X 网关
+- 更新使用 HTTPS + SHA-256
+- 提交 Issue 不要粘贴 key、token、私有端点
 
-安全策略见 [SECURITY.md](SECURITY.md)。
+安全策略：[SECURITY.md](SECURITY.md)
 
 ---
 
@@ -224,7 +311,7 @@ fbw-x-director/
 
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
-- 安全问题：[SECURITY.md](SECURITY.md)
+- 安全策略：[SECURITY.md](SECURITY.md)
 - 文档索引：[docs/](docs/)
-
+- 发布页：https://github.com/inkcool1017-lab/fbw-x-director/releases
 
