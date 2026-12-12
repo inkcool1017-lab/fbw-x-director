@@ -1,4 +1,4 @@
-#include "media-protocol.h"
+﻿#include "media-protocol.h"
 #include "access.h"
 #include "canvas.h"
 #include "canvas-providers.h"
@@ -923,7 +923,8 @@ Object Engine::startAgent(const QString &project, const QString &text, const QSt
     if (!predecessor.isEmpty()) payload["followup_to"] = predecessor;
     auto job = store.enqueue(project, "agent", payload);
     job["director_provider"] = provider;
-    if (unifiedWorkspace && provider == "managed" && orchestration != "harness-local-v1")
+    const bool localMode = store.setting("canvas-session")["local_mode"].toBool();
+    if (unifiedWorkspace && provider == "managed" && orchestration != "harness-local-v1" && !localMode)
         job["unified_workspace"] = true;
     if (!orchestration.isEmpty()) job["director_orchestration"] = orchestration;
     if (workspaceDocuments && (orchestration == "harness-v1" || orchestration == "harness-shared-v1"))
@@ -3035,3 +3036,4 @@ Object Engine::attachGenerationResults(Store &store, Object &job, const Object &
             {"attachment", attachment},
             {"plan_sha256", plan["sha256"]}};
 }
+

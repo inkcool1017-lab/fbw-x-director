@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.24)
-project(FBWDirector VERSION 0.13.1 LANGUAGES CXX)
+﻿cmake_minimum_required(VERSION 3.24)
+project(FBWDirector VERSION 0.13.3 LANGUAGES CXX)
 set(FBWX_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/branding/app-icon.ico")
 configure_file(app-version.h.in "${CMAKE_CURRENT_BINARY_DIR}/app-version.h" @ONLY)
 set(FBWX_RESOURCE_DESCRIPTION "FBW-X Director")
@@ -114,6 +114,9 @@ add_executable(FBWXHarnessProjectTool EXCLUDE_FROM_ALL harness-project-tool.cpp 
 set_target_properties(FBWXHarnessProjectTool PROPERTIES AUTOMOC OFF AUTORCC OFF)
 target_link_libraries(FBWXHarnessProjectTool PRIVATE Qt6::Core)
 target_compile_options(FBWXHarnessProjectTool PRIVATE /utf-8 /W4 /permissive- /EHsc)
+
+
+
 
 
 

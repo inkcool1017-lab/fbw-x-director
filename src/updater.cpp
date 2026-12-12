@@ -67,8 +67,10 @@ QNetworkRequest publicRequest(const QUrl &url) {
 }
 
 DesktopUpdater::DesktopUpdater(QObject *parent)
-    : DesktopUpdater(CloudSession::serviceOrigin(), QByteArray::fromHex(UpdatePublicKeyHex),
+    : DesktopUpdater(QUrl(QStringLiteral("https://cdn.jsdelivr.net")), QByteArray::fromHex(UpdatePublicKeyHex),
         updateCache(), QCoreApplication::applicationVersion(), parent) {
+    manifestPath_ = QStringLiteral("/gh/inkcool1017-lab/fbw-x-director@updates-v0.13.3/v2/windows-x64.json");
+    legacyFallback_ = false;
     requireUpdate(origin_.scheme() == "https" && origin_.userInfo().isEmpty() && !origin_.host().isEmpty(),
         "更新服务地址无效");
 }
@@ -157,13 +159,15 @@ Object DesktopUpdater::validateManifest(const QByteArray &envelope, const QUrl &
         const auto rawUrl = part["url"].toString();
         const QUrl url(rawUrl, QUrl::StrictMode);
         const auto path = url.path(QUrl::FullyEncoded);
-        const auto match = QRegularExpression("^(/updates/[A-Za-z0-9_-][A-Za-z0-9_.-]*Setup\\.exe)\\.part(0[1-9]|1[0-6])$").match(path);
+        const auto match = QRegularExpression("^(/[A-Za-z0-9_./-]*)?(FBW-X-Director-[A-Za-z0-9_.-]*-Setup\\.exe)(?:\\.part(0[1-9]|1[0-6]))?$").match(path);
+        const auto partNumber = match.captured(3);
         requireUpdate(url.isValid() && url.scheme() == origin.scheme() && url.host() == origin.host() &&
             url.port(-1) == origin.port(-1) && url.userInfo().isEmpty() && !url.hasQuery() && !url.hasFragment() &&
-            !rawUrl.contains('%') && !path.contains("..") && match.hasMatch() && match.captured(2).toInt() == index + 1,
+            !rawUrl.contains('%') && !path.contains("..") && match.hasMatch() &&
+            (partNumber.isEmpty() ? index == 0 : partNumber.toInt() == index + 1),
             "更新下载地址无效");
-        if (index == 0) packageStem = match.captured(1);
-        requireUpdate(packageStem == match.captured(1) && hexDigest(part["sha256"]), "更新分块校验信息无效");
+        if (index == 0) packageStem = match.captured(2);
+        requireUpdate(packageStem == match.captured(2) && hexDigest(part["sha256"]), "更新分块校验信息无效");
         total += byteCount(part["bytes"], maximumPart);
         requireUpdate(total <= maximumPackage, "更新文件超过大小限制");
     }
@@ -179,7 +183,7 @@ void DesktopUpdater::check() {
     manifestFallback_ = false;
     state_ = State::Checking;
     emit changed();
-    request(origin_.resolved(QUrl("/updates/v2/windows-x64.json")), false);
+    request(origin_.resolved(QUrl(manifestPath_)), false);
 }
 void DesktopUpdater::request(const QUrl &url, bool packagePart) {
     cancelled_ = false;
@@ -236,7 +240,7 @@ void DesktopUpdater::finished() {
     try {
         requireUpdate(operationError_.isEmpty(), operationError_);
         if (!packagePart) {
-            if (status == 404 && !manifestFallback_) {
+            if (status == 404 && !manifestFallback_ && legacyFallback_) {
                 manifestFallback_ = true;
                 request(origin_.resolved(QUrl("/api/desktop/updates/windows-x64")), false);
                 return;
@@ -629,5 +633,11 @@ void DesktopUpdater::renderDialog() {
     installButton_->setVisible(state_ == State::Ready);
     installButton_->setText(waitingForWork_ ? "取消自动重启" : "重启并更新");
 }
+
+
+
+
+
+
 
 

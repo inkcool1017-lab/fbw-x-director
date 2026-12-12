@@ -1,4 +1,4 @@
-#include "support-report.h"
+﻿#include "support-report.h"
 #include "window.h"
 #include "updater.h"
 #include <algorithm>
@@ -347,3 +347,4 @@ void Window::showSupportReport() {
     });
     dialog.exec();
 }
+

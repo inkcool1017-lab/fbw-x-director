@@ -52,6 +52,8 @@ class DesktopUpdater final : public QObject {
     QByteArray publicKey_;
     QString cache_, current_, error_, installer_, operationError_;
 bool manifestFallback_ = false;
+QString manifestPath_{QStringLiteral("/updates/v2/windows-x64.json")};
+bool legacyFallback_ = true;
     QNetworkAccessManager network_;
     QPointer<QNetworkReply> reply_;
     QTimer deadline_, automaticTimer_, retryTimer_;
@@ -72,4 +74,5 @@ bool manifestFallback_ = false;
     QPushButton *checkButton_ = nullptr, *downloadButton_ = nullptr, *cancelButton_ = nullptr,
                 *installButton_ = nullptr, *websiteButton_ = nullptr;
 };
+
 

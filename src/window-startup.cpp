@@ -1,11 +1,12 @@
-#include "window.h"
+﻿#include "window.h"
 #include "local-provider.h"
 
 void Window::startStartup() {
     cloud_->enterLocalMode();
     LocalProviders::ensureDefaults(store_);
-    if (!startupEntranceWired_) {
-        startupEntranceWired_ = true;
+    static bool connected = false;
+    if (!connected) {
+        connected = true;
         connect(archive_, &Archive::entranceFinished, this, [this] {
             startupLocked_ = false;
             guard([this] { restoreProjectSelection(); });
@@ -17,3 +18,4 @@ void Window::startStartup() {
     archive_->beginEntrance();
     archive_->enterHome();
 }
+

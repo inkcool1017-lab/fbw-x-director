@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "archive.h"
 #include "agent-workbench.h"
 #include "engine.h"
@@ -253,4 +253,5 @@ class Window : public QMainWindow {
     QWidget *section(const QString &title);
 };
 int runSelfTests(const QString &appRoot, const QString &skillRoot, const QString &report);
+
 

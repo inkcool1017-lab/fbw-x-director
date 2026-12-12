@@ -1,4 +1,4 @@
-#include "window.h"
+﻿#include "window.h"
 #include "theme.h"
 #include "provider-settings-dialog.h"
 #include "support-report.h"
@@ -1392,11 +1392,6 @@ void Window::buildWorkspace() {
 
     auto recordsActions = new QHBoxLayout;
     recordsActions->setSpacing(4);
-    auto fees = button("费用明细", [this] { billingDetails(); });
-    fees->setObjectName("billingDetails");
-    fees->setProperty("secondary", true);
-    fees->setStyleSheet("border:0;color:#8F93A0;padding:6px;");
-    recordsActions->addWidget(fees);
     auto historyButton = button("版本历史", [this] { history(); });
     historyButton->setProperty("secondary", true);
     historyButton->setStyleSheet("border:0;color:#8F93A0;padding:6px;");
