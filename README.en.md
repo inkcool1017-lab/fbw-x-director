@@ -1,207 +1,256 @@
-﻿[中文](README.md) | English
+# FBW-X
 
-# FBW-X Director
+[中文](README.md) | English
 
-**Local-first AI Film Production OS**
+**Local-first General Agent OS**
 
 <p align="center">
-  <img src="docs/assets/cover.svg" alt="FBW-X Director" width="820" />
+  <img src="docs/assets/cover.svg" alt="FBW-X" width="820" />
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3da639" alt="AGPL-3.0" /></a>
+  <img src="https://img.shields.io/badge/Agent-OS-7c5cff" alt="Agent OS" />
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C" alt="C++20" />
   <img src="https://img.shields.io/badge/Qt-6-41CD52" alt="Qt 6" />
-  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6" alt="Windows" />
-  <img src="https://img.shields.io/badge/model-BYOK-7c5cff" alt="BYOK" />
-  <img src="https://img.shields.io/badge/cloud-not%20required-444" alt="No cloud required" />
+  <img src="https://img.shields.io/badge/Windows-10%2F11-0078D6" alt="Windows" />
+  <img src="https://img.shields.io/badge/model-BYOK-ff6b9d" alt="BYOK" />
+  <img src="https://img.shields.io/badge/cloud-zero-444" alt="Zero cloud" />
 </p>
 
-FBW-X Director is not "yet another AI video generator."
+FBW-X is not a chatbot. It is not a single-vertical film tool.
 
-It breaks film production into manageable entities: projects, scripts, characters, scenes, props, storyboards, shots, tasks, media, and versions. Models are just one layer — use H3 today, switch to ComfyUI tomorrow, swap in a local Wan next week. Your project structure, asset identity, and storyboard relationships all stay intact.
+It is a **local-first, model-agnostic, auditable, extensible agent OS**. One Agent Core serves film, design, industrial, finance, office, and research workflows through different vertical packs.
 
-**In one sentence: Turn models into your crew, instead of locking your project inside a single model.**
-
----
-
-## At a Glance
-
-```
-Story / Script
-   ↓
-World · Characters · Scenes · Props
-   ↓
-Asset Masters · Reference Images · Style Locks
-   ↓
-Storyboard · Shot List · Visual Design
-   ↓
-Images / Video / Voiceover / Sound Effects
-   ↓
-Review · Edit · Export · Delivery
-```
-
-These steps used to be scattered across chat windows, ComfyUI, cloud drives, spreadsheets, and editing software. FBW-X Director brings them into a single local project — model routing is entirely user-provided.
+**Director is the first flagship vertical that runs the full pipeline. It is not the product boundary.**
 
 ---
 
-## Why Not Just Another AI Video Tool
+## One core, many professional workbenches
 
-| Common Approach | Problem | FBW-X Director's Solution |
+```
+FBW-X Agent Core
+├─ Model routing      API / local LLM / private models / fallback
+├─ Tool runtime       files / terminal / browser / MCP / connectors
+├─ Workspace          projects / assets / tasks / versions / approvals / audit
+├─ Skills & flows     skill / SOP / templates / workflow packs
+├─ Memory & recovery  sessions / receipts / checkpoints / retries
+├─ Permissions        read-only / write / external / device control
+└─ Multi-agent        planning / division / review / rollback
+
+Vertical Packs
+├─ Director film      ✅ flagship, 0.14.0 released
+├─ Design             🚧
+├─ Industrial         📋
+├─ Finance            📋
+├─ Office             📋
+└─ Research           📋
+
+Distribution
+├─ Local install / private deployment
+├─ BYOK / local models
+├─ Pack marketplace
+└─ Enterprise edition
+```
+
+---
+
+## Why now
+
+Models change every month. The strongest model today can be obsolete next quarter.
+
+Professional work does not depend on one model. It depends on:
+
+- project context
+- assets and versions
+- toolchains
+- permissions and approvals
+- failure recovery
+- evidence trails
+- data ownership
+
+FBW-X keeps the model replaceable and the professional work accumulative.
+
+---
+
+## Director flagship
+
+0.14.0 is the first complete vertical pack for film production:
+
+- no-login startup
+- local projects, assets, storyboards, shots, tasks, media library
+- H3 image API
+- ComfyUI workflows
+- Ollama / LM Studio local LLMs
+- Wan3 / Seedance / json-media video BYOK
+- video submit, poll, download, resume
+- project deletion cleans media and tasks
+- zero-cloud updates via GitHub + jsDelivr
+
+Audio, editing, and final delivery are still in progress. 0.14.0 connects BYOK video tasks to the production workspace.
+
+---
+
+## Why not another AI tool
+
+| Common approach | Gap | FBW-X |
 |---|---|---|
-| Cloud SaaS all-in-one | Assets, projects, and billing all live on someone else's servers; switching models means switching platforms | Projects stay local, model routes are user-configured — switch models without migrating your project |
-| General-purpose AI chat | No concept of projects, assets, storyboards, or versions — context falls apart as conversations grow | Film-specific entity modeling, recoverable tasks, traceable versions |
-| Single-point model tools | Can only produce one image or one video clip; upstream and downstream steps are disconnected | A complete pipeline from script to assets, storyboards, shots, media, and delivery |
-| Writing ComfyUI workflows directly | Flexible but steep learning curve — no director layer or project management | Keeps ComfyUI's freedom while adding directing, asset management, queues, and rollback |
-| Model vendor official client | Tied to a single model; content and keys are controlled by the platform | BYOK + local-first: model-agnostic, keys encrypted locally |
+| Cloud general agents | data in cloud, metered billing, no vertical depth, no private deployment | local-first, BYOK, offline-capable, vertical packs |
+| AI video tools | generation only; no project, assets, storyboard, review system | film entities + model-agnostic generation |
+| Raw ComfyUI workflows | powerful but developer-only; no director layer or project management | workflow freedom plus workspace, recovery, templates |
+| Agent frameworks | developer SDK only; no finished UI or delivery loop | Core + Workbench + Pack |
+| Local AI clients | chat-first; no professional tools, audit, or process | professional workspace + tools + evidence |
+| Enterprise agent platforms | cloud lock-in, high cost, weak media | light deployment, model freedom, media depth |
 
 ---
 
-## Core Differentiators
+## Core differences
 
-### 1. Model-Agnostic, Not a Model Wrapper
+### 1. Local-first and data ownership
 
-Switch within the same project:
-
-- Cloud APIs: ZZDH H3, OpenAI-compatible image models, Anthropic / OpenAI director models
-- Local workflows: ComfyUI
-- Local LLMs: Ollama, LM Studio, local OpenAI-compatible endpoints
-
-Switching models requires no project rebuild — assets and storyboards are preserved.
-
-### 2. Local-First, Not "Local Cache + Cloud Master"
-
-- No login required to start
-- Projects, assets, media, tasks, and history all live in local SQLite and on-disk storage
+- No login
+- Projects, assets, media, tasks, history stay local
 - API keys encrypted with Windows DPAPI
-- Generation requests go directly to user-configured routes — no FBW-X gateway in between
+- Generation requests go directly to user providers
 - No telemetry
 
-### 3. Film Entities, Not Chat Logs
+### 2. Model-agnostic
 
-| Entity | Purpose |
-|---|---|
-| Project | Complete context for a single production |
-| Script / Source Text | Source of truth and creative reference |
-| Characters / Scenes / Props | Identity, materials, space, and dependency relationships |
-| Asset Versions | Character masters, reference images, candidates, selections |
-| Storyboards / Shots | Viewing order, camera positions, action, sound |
-| Production Tasks | Queuing, execution, receipts, failure recovery |
-| Media Library | Images, video, audio, documents, and selection records |
-| Version History | Every save is traceable; mistakes are recoverable |
+- Cloud APIs: H3, OpenAI-compatible, Anthropic
+- Local workflows: ComfyUI
+- Local LLMs: Ollama, LM Studio, local OpenAI-compatible
+- Video: Wan3, Seedance, json-media
 
-### 4. Recoverable Failures, Not "Regenerate Once More"
+Switching models does not rebuild the project or lose assets.
 
-- Tasks have stable IDs
-- Submission / receipt / download are decoupled
-- After interruption, resume along the original task
-- Already-paid results are never re-submitted
-- Project deletion cleans up projects, media, tasks, canvases, and history
+### 3. Vertical packs
 
-### 5. Open Source & Extensible, Not a Closed Black Box
+One Agent Core, many packs: Director, Design, Industrial, Finance, Office.  
+Packs add tools, flows, templates, and evaluation sets without rewriting the core.
 
-- AGPL-3.0
-- Model routes are configuration, not hardcoded
-- Workflows, skills, and prompt packs are replaceable
-- Server-side billing, signing, and private keys never enter the client
+### 4. Evidence and recovery
+
+Each task keeps its origin, model/route, tool calls, input/output hashes, approvals, failure and rollback records, and original task id.
+
+### 5. Media and professional tool depth
+
+ComfyUI workflows, shot/asset/storyboard entities, image and video BYOK, local media library, task receipts, checkpoint recovery.
+
+### 6. Open source and zero cloud
+
+- AGPL-3.0 client
+- updates via GitHub + jsDelivr
+- no model credits sold
+- no cloud account required
+- legacy login version frozen separately
 
 ---
 
-## Capability Matrix
+## Capability matrix
 
 | Capability | Status | Notes |
 |---|---|---|
-| Login-free local startup | ✅ | Local identity; jump straight into the workspace |
-| Project management | ✅ | Create, switch, delete; media/task/history cleanup |
-| Local model routes | ✅ | Provider Registry, DPAPI keys, default route |
-| H3 direct image generation | ✅ | `/v8/images/generations`, URL/base64 results |
-| ComfyUI | ✅ | Workflow binding, submission, polling, download, system status |
-| Local LLMs | ✅ | Ollama / LM Studio / OpenAI-compatible, model discovery |
-| Director runtime | ✅ | User LLM profile injected into local harness |
-| Assets / Storyboards / Shots | ✅ | Structured entities with in-project references |
-| Production queue / Media library | ✅ | Task receipts, media ingestion, preview |
-| Project deletion | ✅ | Database and media files cleaned up in sync |
-| Static updates | ✅ | `fbwx-update/2`, chunked SHA-256 |
-| Legacy login version compatibility | ✅ | 0.12.x standalone service and signing channel |
-| Video BYOK | ✅ | Wan3 / Seedance / json-media submit, poll, download, resume; live-key validation pending |
-| Audio / Editing / Final export | 🚧 | On the roadmap |
-| Asset consistency locks | 🚧 | Character/scene masters, LoRA, seed |
-| Batch automation | 📋 | Batch storyboarding, automated QA, queue recovery |
-| Plugin / Workflow marketplace | 📋 | SDK and package specification |
+| No-login local startup | ✅ | local identity, direct workbench |
+| Project management | ✅ | create, switch, delete with cleanup |
+| Local providers | ✅ | registry, DPAPI, default route |
+| H3 image API | ✅ | `/v8/images/generations` |
+| ComfyUI | ✅ | workflow, submit, poll, download |
+| Local LLMs | ✅ | Ollama / LM Studio / OpenAI-compatible |
+| Director runtime | ✅ | user LLM profile into local harness |
+| Assets / storyboards / shots | ✅ | structured entities and references |
+| Queue / media library | ✅ | receipts, ingestion, preview |
+| Video BYOK | ✅ | Wan3 / Seedance / json-media submit, poll, download, resume |
+| Project deletion | ✅ | database and media cleanup |
+| Static updates | ✅ | GitHub + jsDelivr, chunked SHA-256 |
+| Legacy login client | ✅ | 0.12.x server and signed channel |
+| General Agent Core extraction | 📋 | 0.15 |
+| Audio / editing / export | 🚧 | 0.14.x |
+| Design / Industrial / Finance packs | 📋 | after pack SDK |
+| Multi-agent / automation | 📋 | 1.0 direction |
 
-> This table is maintained against actual implementation. Unfinished capabilities are not listed as "supported."
+> This table tracks actual implementation. Unfinished work is not marked supported.
+
+---
+
+## Industries
+
+| Industry | Work | Core capabilities | Status |
+|---|---|---|---|
+| Film | script, assets, storyboard, shots, video, review | GPU workflows, recovery, media | ✅ Director |
+| Design | references, style, versions, batch images | visual consistency, design app links | 🚧 Pack |
+| Industrial | drawings, BOM, device data, QA | read-only sandbox, OT isolation, approvals | 📋 Pack |
+| Finance | reports, research, risk, compliance | permissions, audit, human review, data residency | 📋 Pack |
+| Office | docs, sheets, mail, meetings | Office connectors, templates | 📋 Pack |
+| Research | papers, data, experiments, reports | citations, long context, reproducibility | 📋 Pack |
 
 ---
 
 ## Architecture
 
-<p align="center">
-  <img src="docs/assets/architecture.svg" alt="Architecture" width="860" />
-</p>
-
 ```
 Qt 6 / C++20 Desktop
-├─ Projects / Assets / Storyboards / Shots / Queue / Media Library
-├─ Local Director Harness (User LLM Profile)
+├─ projects / assets / storyboards / shots / queue / media
+├─ local director harness (user LLM profile)
 ├─ Provider Adapters
-│  ├─ H3 JSON Media
+│  ├─ H3 JSON media
 │  ├─ ComfyUI
-│  ├─ OpenAI-compatible Image
+│  ├─ OpenAI-compatible images
+│  ├─ Wan3 / Seedance video
 │  ├─ Ollama / LM Studio
-│  └─ Other Custom Routes
-├─ Local Storage
-│  ├─ SQLite: Projects / History / Media / Tasks / Canvas / Settings
-│  ├─ Media Files / Exports
-│  └─ Windows DPAPI Credentials
-└─ Static Distribution
-   ├─ Full Installer / Slim Update Package
-   └─ fbwx-update/2 + Chunked SHA-256
+│  └─ custom routes
+├─ local storage
+│  ├─ SQLite: projects/history/media/jobs/canvases/settings
+│  ├─ media files / exports
+│  └─ Windows DPAPI credentials
+└─ static distribution
+   ├─ full installer / compact updater
+   └─ GitHub + jsDelivr + chunked SHA-256
 ```
 
-Further reading:
+More:
 
-- [Architecture Design](docs/ARCHITECTURE.md)
-- [BYOK Configuration](docs/BYOK.md)
-- [Build Guide](docs/BUILDING.md)
+- [Architecture](docs/ARCHITECTURE.en.md)
+- [BYOK](docs/BYOK.en.md)
+- [Building](docs/BUILDING.en.md)
 - [Roadmap](docs/ROADMAP.md)
 
 ---
 
-## Who It's For
+## Who it is for
 
-- **Independent directors / screenwriters / storyboard artists**: Want to integrate AI into their workflow without handing projects over to a SaaS platform
-- **Small studios**: Need multiple people sharing asset and storyboard standards, with the freedom to swap models at any time
-- **ComfyUI users**: Want a director layer, project management, and task recovery on top of workflows
-- **Local model enthusiasts**: Prefer Ollama / LM Studio / local video models
-- **Open-source contributors**: Want to extend providers, workflows, skills, and templates
+- independent directors, writers, storyboard artists
+- small studios that need shared assets and flexible models
+- ComfyUI users who want a director layer and task management
+- local-model users who prefer Ollama / LM Studio
+- design and industrial teams that need local, auditable tooling
+- finance and public-sector teams that need data residency and approvals
+- open-source contributors extending providers, workflows, skills, and packs
 
 ---
 
-## Quick Start
-
-### Installation
+## Quick start
 
 Download from [Releases](https://github.com/inkcool1017-lab/fbw-x-director/releases):
 
-| Package | Size | Purpose |
+| Package | Size | Use |
 |---|---|---|
-| `FBW-X-Director-0.13.x-Setup.exe` | ~257 MB | Full installation |
-| `FBW-X-Director-0.13.x-Online-Update.exe` | ~31 MB | Update from an existing 0.13.x install |
+| `FBW-X-Director-0.14.0-Setup.exe` | ~257 MB | fresh install |
+| `FBW-X-Director-0.14.0-Online-Update.exe` | ~31 MB | update existing 0.13.x/0.14.x |
 
 Current version: **0.14.0**.
 
-### Configure H3
+### H3 image
 
-1. Open the Director workspace → **Model Routes** in the top bar of the Profile page
-2. Add a new route with protocol `json-media`
-3. Enter your ZZDH endpoint and API key, model `minimax-h3-image`
-4. After saving, select `local:<route ID>` from the media directory
+1. Director → archive or workspace header **Model routes**
+2. Add route, protocol `json-media`
+3. Enter your ZZDH URL, API key, model `minimax-h3-image`
+4. Select `local:<route-id>` in the media directory
 
-### Configure ComfyUI
+### ComfyUI
 
-1. Start local ComfyUI (default `http://127.0.0.1:8188`)
-2. Model Routes → Add New → Protocol `comfyui`
-3. Paste your workflow JSON and configure field bindings:
+1. Start ComfyUI at `http://127.0.0.1:8188`
+2. Model routes → add → protocol `comfyui`
+3. Paste workflow JSON and bindings:
 
 ```json
 {
@@ -212,27 +261,33 @@ Current version: **0.14.0**.
 }
 ```
 
-4. Click **Test Connection**
-5. Save and generate
+4. Test connection, save, generate
 
-### Configure Local LLMs
+### Local LLM
 
-- Ollama: `ollama serve`, protocol `ollama`, endpoint `http://127.0.0.1:11434`
-- LM Studio: Protocol `lmstudio`, endpoint typically `http://127.0.0.1:1234`
-- No API key required; after saving, the local harness prioritizes this route
-- Click **Test Connection** to fetch the model list
+- Ollama: `ollama serve`, protocol `ollama`, `http://127.0.0.1:11434`
+- LM Studio: protocol `lmstudio`, usually `http://127.0.0.1:1234`
+- No API key required
+
+### Video BYOK
+
+1. Model routes → add
+2. Output: `video`
+3. Protocol: `wan3`, `seedance`, or `json-media`
+4. Enter base URL, model, API key
+5. Select the video route in a shot task
 
 ---
 
-## Building from Source
+## Build from source
 
-Dependencies:
+Requirements:
 
 - Windows 10 / 11 x64
 - Visual Studio 2022 (MSVC C++20)
 - Qt 6.8 (Core / Gui / Widgets / Network / OpenGL / Sql / Multimedia)
 - CMake 3.21+, Ninja
-- ffmpeg / ffprobe (bundled in release packages)
+- ffmpeg / ffprobe (bundled in release)
 
 ```powershell
 cmake -S src -B build -G Ninja `
@@ -242,60 +297,56 @@ cmake -S src -B build -G Ninja `
 cmake --build build --config Release
 ```
 
-Full instructions: [docs/BUILDING.md](docs/BUILDING.md).
+See [docs/BUILDING.en.md](docs/BUILDING.en.md).
 
 ---
 
-## Quality & Verification
+## Quality
 
-Current release — 0.14.0:
+0.14.0:
 
-- Native self-tests: **635 passed, 0 failed**
-- Updater tests: **55 passed, 0 failed**
-- Full installer and online update package published
-- Legacy login version signing channel remains operational
-- P1 clean-install acceptance passed: no-login startup, real H3 image generation, project deletion cleanup, update check, uninstall
-
-Acceptance report:
-
-- Installation acceptance conclusions are recorded in the release notes; detailed logs are retained in the release process
+- native self-test: **635 passed, 0 failed**
+- updater test: **55 passed, 0 failed**
+- BYOK video mock: submit, poll, download, failure, resume
+- full and compact packages published
+- legacy signed channel unchanged
+- clean install, uninstall, offline startup verified
 
 ---
 
-## Project Status
+## Status
 
-- Version: **0.14.0**
-- Mainline: Local-first BYOK
-- Legacy login version: 0.12.x, continuing standalone service
-- Next phase: 0.14.0 — video BYOK, audio and editing loop closure
+- version: **0.14.0**
+- direction: local-first general Agent OS + Director flagship
+- legacy: 0.12.x login version still independently served
+- next: 0.15 Agent Core, audio/editing, industry packs
 
-Detailed plan: [docs/ROADMAP.md](docs/ROADMAP.md)
-
----
-
-## Legacy Login Version
-
-0.12.x requires login and is still in service:
-
-- Installer packages, online update packages, server-side components, licenses, cloud functions, and signing private keys are all retained
-- Legacy clients continue using the `/api/desktop/updates/windows-x64` signed channel
-- New versions use the `/updates/v2/windows-x64.json` unsigned static channel
-- Both channels operate independently without overwriting each other
-
-See [docs/LEGACY-CHANNEL.md](docs/LEGACY-CHANNEL.md) for details.
+See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ---
 
-## Security & Privacy
+## Legacy channel
 
-- API keys are stored locally only, encrypted with Windows DPAPI
-- Not written to logs, not included in project packages, not included in export packages
-- No telemetry by default
-- Generation requests go directly to user-configured routes — no FBW-X gateway
-- Updates use HTTPS + SHA-256
-- When filing an Issue, don't paste keys, tokens, or private endpoints
+The 0.12.x login version remains served:
 
-Security policy: [SECURITY.md](SECURITY.md)
+- installers, online package, server, license, cloud functions, signing key preserved
+- old clients keep `/api/desktop/updates/windows-x64`
+- new clients use the jsDelivr static channel
+- channels are independent
+
+See [docs/LEGACY-CHANNEL.md](docs/LEGACY-CHANNEL.md).
+
+---
+
+## Security
+
+- API keys local only, Windows DPAPI
+- not written to logs, project files, or exports
+- no telemetry
+- provider requests go directly to user routes
+- HTTPS + SHA-256 updates
+
+See [SECURITY.en.md](SECURITY.en.md).
 
 ---
 
@@ -303,18 +354,12 @@ Security policy: [SECURITY.md](SECURITY.md)
 
 [AGPL-3.0](LICENSE).
 
-When distributing modified versions over a network, corresponding source code must be provided under AGPL-3.0.
-
 ---
 
 ## Contributing
 
-- Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
-- Changelog: [CHANGELOG.md](CHANGELOG.md)
-- Security policy: [SECURITY.md](SECURITY.md)
-- Documentation index: [docs/](docs/)
-- Releases page: https://github.com/inkcool1017-lab/fbw-x-director/releases
-
-
-
-
+- [CONTRIBUTING.en.md](CONTRIBUTING.en.md)
+- [CHANGELOG.en.md](CHANGELOG.en.md)
+- [SECURITY.en.md](SECURITY.en.md)
+- [docs/](docs/)
+- [Releases](https://github.com/inkcool1017-lab/fbw-x-director/releases)
