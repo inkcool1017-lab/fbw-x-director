@@ -1,0 +1,23 @@
+{
+  "schema": "fbwx-update/2",
+  "product": "FBW-X Director",
+  "platform": "windows-x64",
+  "channel": "stable",
+  "version": "0.13.3",
+  "minimum_version": "0.12.0",
+  "published_at": "2026-12-12T15:14:26Z",
+  "notes": [
+    "零云端开源版：更新走 GitHub 静态分发。",
+    "本地模式禁用云端 Agent、计费与支持报告上传。",
+    "旧 0.12.x 登录版服务端冻结保留。"
+  ],
+  "bytes": 30962440,
+  "sha256": "dbbed30aae5542a5707af560ffcb481c557b1dbd65b339716f64173aeb6dc624",
+  "parts": [
+    {
+      "url": "https://raw.githubusercontent.com/inkcool1017-lab/fbw-x-director/updates/v2/FBW-X-Director-0.13.3-Windows-x64-Setup.exe",
+      "sha256": "dbbed30aae5542a5707af560ffcb481c557b1dbd65b339716f64173aeb6dc624",
+      "bytes": 30962440
+    }
+  ]
+}
