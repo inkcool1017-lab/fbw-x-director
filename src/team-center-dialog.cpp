@@ -7,19 +7,9 @@
 TeamCenterDialog::TeamCenterDialog(Store &store, QString appRoot, QString projectId, QWidget *parent)
     : QDialog(parent), store_(store), appRoot_(std::move(appRoot)), projectId_(std::move(projectId)) {
     setWindowTitle("FBW-X OS · 行业 Pack 与工作室团队中心");
-    setMinimumSize(860, 580);
+    setMinimumSize(900, 600);
     setStyleSheet(R"(
-        QDialog { background:#12141A; color:#EAE8E3; }
-        QLabel { color:#C5C2BA; font-size:12px; }
-        QTabWidget::pane { border:1px solid #2A2E3B; border-radius:8px; background:#161922; }
-        QTabBar::tab { background:#1D202B; color:#B7B4AC; padding:8px 16px; border-top-left-radius:6px; border-top-right-radius:6px; margin-right:4px; }
-        QTabBar::tab:selected { background:#2D2554; color:#FFFFFF; font-weight:600; }
-        QListWidget, QPlainTextEdit, QLineEdit { background:#1A1D26; color:#F2F0EB; border:1px solid #2E3342; border-radius:6px; padding:6px; }
-        QListWidget::item { padding:8px; }
-        QListWidget::item:selected { background:#2D2554; color:#FFFFFF; }
-        QPushButton { background:#232734; color:#EDEAE4; border:1px solid #353B4B; border-radius:6px; padding:7px 13px; }
-        QPushButton:hover { background:#2C3142; }
-        QPushButton#primary { background:#7C5CFF; border-color:#7C5CFF; color:#FFFFFF; font-weight:600; }
+        QDialog { background:#0E1016; color:#F2F1EC; }
     )");
 
     auto *root = new QVBoxLayout(this);

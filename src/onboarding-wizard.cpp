@@ -125,20 +125,11 @@ void OnboardingWizard::markCompleted(Store &store) {
 OnboardingWizard::OnboardingWizard(Store &store, QWidget *parent)
     : QDialog(parent), store_(store), presets_(LocalProviders::presets()) {
     setWindowTitle("FBW-X OS · 60 秒快速上手向导");
-    setMinimumSize(860, 600);
+    setMinimumSize(900, 620);
     setStyleSheet(R"(
-        QDialog { background:#12141A; color:#EAE8E3; }
-        QLabel { color:#C5C2BA; font-size:12px; }
-        QLabel#title { color:#F7F5F0; font-size:20px; font-weight:700; }
-        QLabel#banner { background:#1E2230; color:#DCD7FF; border:1px solid #3B3466; border-radius:8px; padding:10px 12px; }
-        QLineEdit, QComboBox, QListWidget { background:#1A1D25; color:#F2F0EB; border:1px solid #2E3340; border-radius:7px; padding:6px 8px; }
-        QListWidget::item { padding:8px; border-radius:5px; }
-        QListWidget::item:selected { background:#2D2554; color:#FFFFFF; }
-        QPushButton { background:#232734; color:#EDEAE4; border:1px solid #353B4B; border-radius:7px; padding:7px 14px; }
-        QPushButton:hover { background:#2C3142; }
-        QPushButton#primary { background:#7C5CFF; border-color:#7C5CFF; color:#FFFFFF; font-weight:600; }
-        QPushButton#primary:hover { background:#8C6FFF; }
-        QCheckBox { color:#D9D6CE; }
+        QDialog { background:#0E1016; color:#F2F1EC; }
+        QLabel#title { font-family:'Segoe UI Variable Display','Noto Sans SC'; color:#F7F6F2; font-size:21px; font-weight:700; }
+        QLabel#banner { background:#151824; color:#DFD8FF; border:1px solid rgba(139,109,255,0.34); border-radius:10px; padding:11px 14px; }
     )");
 
     auto *root = new QVBoxLayout(this);

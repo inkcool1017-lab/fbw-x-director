@@ -3,6 +3,8 @@
 #include "provider-settings-dialog.h"
 #include "onboarding-wizard.h"
 #include "team-center-dialog.h"
+#include "pack-registry.h"
+#include "local-provider.h"
 #include "support-report.h"
 #include "project-budget.h"
 #include "model-selection.h"
@@ -973,24 +975,16 @@ Window::Window(QString data, QString app, QString skill)
     resize(1440, 940);
     setMinimumSize(1024, 700);
     setStyleSheet(Theme::styleSheet() + QStringLiteral(R"(
-        QWidget#workspaceSide { background:#12141A; border-right:1px solid #21242D; }
-        QWidget#workspaceHeader { background:#12141A; border-bottom:1px solid #21242D; }
-        QWidget#workspaceRoom, QWidget#workspace { background:#0F1014; }
-        QWidget#railPanel { background:#12141A; border-left:1px solid #21242D; }
-        QLabel#workspaceBrand { font-family:'Bahnschrift'; font-size:20px; font-weight:600; color:#EDECE8; }
-        QLabel#workspaceBrandDescription { font-size:11px; color:#767A87; }
-        QLabel#workspacePath { font-size:11px; color:#767A87; }
-        QPushButton#workspaceCreateProject { background:#1D2029; border:1px solid #2E323D; color:#EDECE8; text-align:left; }
-        QPushButton#welcomeCompose { background:#8C6BFF; border-color:#8C6BFF; color:#FFFFFF; }
-        QPushButton#welcomeCompose:hover { background:#9F84FF; }
-        QPushButton#runChip[active="true"] { color:#D9CEFF; border-color:#6F55D8; background:#241F38; }
-        QLineEdit#projectFinderQuery { background:#171A21; border:1px solid #8C6BFF; border-radius:8px;
-            padding:8px 10px; font-size:13px; }
-        QTreeWidget#projectFinderResults { background:#14171D; border:1px solid #262A34; border-radius:10px; }
-        QFrame#panel[focusedQueueTask="true"] { border:1px solid #8C6BFF; }
-        QLabel#pageTitle { font-size:22px; font-weight:600; }
-        QLabel#hero { font-size:26px; font-weight:600; }
-        QLabel#sectionTitle { font-size:15px; font-weight:600; }
+        QPushButton#workspaceCreateProject { background:#181C27; border:1px solid #2A3042; color:#F2F1EC; text-align:left; }
+        QPushButton#welcomeCompose { background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #9B80FF,stop:1 #6E4EF2); border:1px solid #9A80FF; color:#FFFFFF; font-weight:600; }
+        QPushButton#welcomeCompose:hover { background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #AC94FF,stop:1 #7D60F8); }
+        QPushButton#runChip[active="true"] { color:#DFD5FF; border-color:#7D60F8; background:rgba(139,109,255,0.18); }
+        QPushButton#projectFinderEntry { background:#13161F; border:1px solid #242938; border-radius:9px; color:#8A8FA3; text-align:left; padding:5px 12px; }
+        QPushButton#projectFinderEntry:hover { background:#181C28; border-color:#384056; color:#E8E7E2; }
+        QLineEdit#projectFinderQuery { background:#141720; border:1px solid #8B6DFF; border-radius:9px;
+            padding:8px 12px; font-size:13px; }
+        QTreeWidget#projectFinderResults { background:#12151E; border:1px solid #222736; border-radius:10px; }
+        QFrame#panel[focusedQueueTask="true"] { border:1px solid #8B6DFF; }
         QTextBrowser#directorChat, QTextBrowser { background:transparent; border:0; }
     )"));
     root_ = new QStackedWidget;
@@ -1149,7 +1143,7 @@ Window::Window(QString data, QString app, QString skill)
     statusBar()->hide();
     statusToast_ = new QLabel(this);
     statusToast_->setObjectName("statusToast");
-    statusToast_->setStyleSheet("background:#e2e5d8;color:#303c2a;border:0;border-radius:5px;padding:8px 14px;font-size:12px;");
+    statusToast_->setStyleSheet("background:#1B1F2E;color:#F2F1EC;border:1px solid #3B425B;border-radius:9px;padding:9px 15px;font-size:12px;font-weight:500;");
     statusToast_->setAttribute(Qt::WA_TransparentForMouseEvents);
     statusToast_->hide();
     connect(statusBar(), &QStatusBar::messageChanged, this, [this](const QString &message) {
@@ -1241,32 +1235,32 @@ void Window::buildWorkspace() {
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(0);
 
-    // ---- top bar ---------------------------------------------------------
+    // ---- top bar (sleek 56px unified command header) ---------------------
     auto header = new QWidget;
     header->setObjectName("workspaceHeader");
-    header->setFixedHeight(76);
+    header->setFixedHeight(56);
     auto h = new QHBoxLayout(header);
-    h->setContentsMargins(20, 34, 166, 8);
+    h->setContentsMargins(18, 10, 152, 10);
     h->setSpacing(10);
 
     auto mark = new QLabel;
-    mark->setFixedSize(30, 30);
+    mark->setFixedSize(28, 28);
     mark->setPixmap([] {
-        QPixmap pixmap(60, 60);
+        QPixmap pixmap(56, 56);
         pixmap.setDevicePixelRatio(2);
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        QLinearGradient gradient(0, 0, 30, 30);
-        gradient.setColorAt(0, QColor("#9C82FF"));
-        gradient.setColorAt(1, QColor("#6E4BE0"));
+        QLinearGradient gradient(0, 0, 28, 28);
+        gradient.setColorAt(0, QColor("#A68CFF"));
+        gradient.setColorAt(1, QColor("#6644E8"));
         painter.setBrush(gradient);
-        painter.drawRoundedRect(QRectF(0.5, 0.5, 29, 29), 8, 8);
-        painter.setPen(QPen(QColor("#FFFFFF"), 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.drawPolyline(QPolygonF{{10.5, 9.5}, {20.5, 9.5}});
-        painter.drawPolyline(QPolygonF{{10.5, 9.5}, {10.5, 21}});
-        painter.drawPolyline(QPolygonF{{10.5, 15}, {18, 15}});
+        painter.drawRoundedRect(QRectF(0.5, 0.5, 27, 27), 8, 8);
+        painter.setPen(QPen(QColor("#FFFFFF"), 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPolyline(QPolygonF{{9.5, 8.8}, {19.0, 8.8}});
+        painter.drawPolyline(QPolygonF{{9.5, 8.8}, {9.5, 19.6}});
+        painter.drawPolyline(QPolygonF{{9.5, 14.0}, {16.8, 14.0}});
         return pixmap;
     }());
     h->addWidget(mark);
@@ -1280,17 +1274,19 @@ void Window::buildWorkspace() {
     brandDescription->setWordWrap(false);
     brand->addWidget(brandDescription);
     h->addLayout(brand);
-    h->addSpacing(12);
+    h->addSpacing(10);
 
-    auto projectCaption = label("作品", "overline");
-    projectCaption->setWordWrap(false);
-    projectCaption->setStyleSheet("color:#626674;font-size:10px;letter-spacing:1.2px;");
-    h->addWidget(projectCaption);
+    auto dividerTop = new QFrame;
+    dividerTop->setFixedSize(1, 20);
+    dividerTop->setStyleSheet("background:#232836;");
+    h->addWidget(dividerTop);
+    h->addSpacing(4);
+
     projectPicker_ = new QComboBox;
     projectPicker_->setObjectName("workspaceProject");
-    projectPicker_->setMinimumWidth(96);
-    projectPicker_->setMaximumWidth(300);
-    projectPicker_->setFixedHeight(30);
+    projectPicker_->setMinimumWidth(140);
+    projectPicker_->setMaximumWidth(280);
+    projectPicker_->setFixedHeight(32);
     projectPicker_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     projectPicker_->setAccessibleName("当前项目");
     projectPicker_->setToolTip("切换作品");
@@ -1301,51 +1297,29 @@ void Window::buildWorkspace() {
     newProjectButton->setAccessibleName("新建项目");
     newProjectButton->setToolTip("新建项目  Ctrl+N");
     newProjectButton->setProperty("chip", true);
-    newProjectButton->setFixedHeight(30);
+    newProjectButton->setFixedHeight(32);
     h->addWidget(newProjectButton);
-    auto providerButton = button("模型线路", [this] { ProviderSettingsDialog dialog(store_, this); dialog.exec(); });
-    providerButton->setObjectName("workspaceProviders");
-    providerButton->setAccessibleName("模型线路");
-    providerButton->setToolTip("配置本地模型线路与密钥");
-    providerButton->setProperty("chip", true);
-    providerButton->setFixedHeight(30);
-    h->addWidget(providerButton);
-    auto wizardButton = button("快速向导", [this] { openOnboardingWizard(); });
-    wizardButton->setObjectName("workspaceOnboarding");
-    wizardButton->setAccessibleName("快速向导");
-    wizardButton->setToolTip("60 秒自动探测本机/服务器引擎并创建行业示例工程");
-    wizardButton->setProperty("chip", true);
-    wizardButton->setFixedHeight(30);
-    h->addWidget(wizardButton);
-    auto teamButton = button("团队与包", [this] {
-        TeamCenterDialog dialog(store_, appRoot_, project_["id"].toString(), this);
-        dialog.exec();
-    });
-    teamButton->setObjectName("workspaceTeamCenter");
-    teamButton->setAccessibleName("团队与包");
-    teamButton->setToolTip("管理行业 Pack、导出/导入零私钥团队配置包与查看效能看板");
-    teamButton->setProperty("chip", true);
-    teamButton->setFixedHeight(30);
-    h->addWidget(teamButton);
     pageCode_ = label("", "workspacePath");
     pageCode_->setWordWrap(false);
     pageCode_->hide();
 
     h->addStretch(1);
 
-    auto search = button("搜索镜头、素材、任务编号", [this] { openProjectPalette(); });
+    auto search = button("搜索镜头、素材、工作流、任务…   Ctrl+K", [this] { openProjectPalette(); });
     search->setObjectName("projectFinderEntry");
-    search->setIcon(Theme::icon("search", Theme::textSecondary, 14));
-    search->setProperty("chip", true);
-    search->setFixedHeight(30);
+    search->setIcon(Theme::icon("search", Theme::textMuted, 14));
+    search->setMinimumWidth(250);
+    search->setFixedHeight(32);
     search->setShortcut(QKeySequence("Ctrl+K"));
     search->setToolTip("按镜头、场次、素材或任务查找  ·  Ctrl+K");
     search->setAccessibleName("查找项目内容");
     h->addWidget(search);
 
-    saveState_ = label("已保存", "status");
+    h->addStretch(1);
+
+    saveState_ = label("已保存", "mono");
     saveState_->setWordWrap(false);
-    saveState_->setStyleSheet("color:#8F93A0;font-size:11px;padding:0 4px;");
+    saveState_->setStyleSheet("font-family:'Cascadia Mono','Consolas';color:#7C8296;font-size:11px;padding:0 6px;");
     h->addWidget(saveState_);
 
     auto support = button("", [this] { showSupportReport(); });
@@ -1391,15 +1365,32 @@ void Window::buildWorkspace() {
 
     auto side = new QWidget;
     side->setObjectName("workspaceSide");
-    side->setFixedWidth(224);
+    side->setFixedWidth(236);
     auto sidebar = new QVBoxLayout(side);
-    sidebar->setContentsMargins(12, 18, 12, 12);
-    sidebar->setSpacing(2);
+    sidebar->setContentsMargins(12, 16, 12, 12);
+    sidebar->setSpacing(3);
 
-    auto navCaption = label("工作室", "overline");
-    navCaption->setStyleSheet("color:#626674;font-size:10px;letter-spacing:1.2px;padding-left:10px;");
-    sidebar->addWidget(navCaption);
-    sidebar->addSpacing(4);
+    const auto addSideSection = [&](const QString &title) {
+        auto cap = label(title, "overline");
+        cap->setStyleSheet("color:#7D8399;font-size:11px;font-weight:700;letter-spacing:1.1px;padding:6px 10px 2px;");
+        sidebar->addWidget(cap);
+    };
+    const auto addPlatformNav = [&](const QString &title, const QString &iconName, const QString &objName,
+                                    const QString &tip, const std::function<void()> &action) {
+        auto b = button(title, action);
+        b->setProperty("nav", true);
+        b->setObjectName(objName);
+        b->setAccessibleName(title);
+        b->setToolTip(tip);
+        b->setIcon(Theme::icon(iconName, QColor("#989EB3"), 15));
+        b->setIconSize(QSize(15, 15));
+        b->setMinimumHeight(34);
+        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        sidebar->addWidget(b);
+        return b;
+    };
+
+    addSideSection("工作区");
 
     nav_.resize(stages.size());
     const auto addNav = [this](QVBoxLayout *layout, int i) {
@@ -1408,21 +1399,22 @@ void Window::buildWorkspace() {
         b->setProperty("nav", true);
         b->setObjectName("stage" + QString::number(i));
         b->setAccessibleName(stages[i]);
-        b->setIcon(Theme::icon(stageIconName(i), QColor("#9EA2AE"), 16));
-        b->setIconSize(QSize(16, 16));
-        b->setMinimumHeight(36);
+        b->setIcon(Theme::icon(stageIconName(i), QColor("#989EB3"), 15));
+        b->setIconSize(QSize(15, 15));
+        b->setMinimumHeight(34);
         b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         nav_[i] = b;
         layout->addWidget(b);
     };
     addNav(sidebar, 0);
     addNav(sidebar, 8);
+    addPlatformNav("工作流编排", "workflow", "workflowStudioChip", "打开声明式 SOP 工作流与质检自愈编排台",
+                   [this] { openWorkflowStudio(); });
+    addPlatformNav("H3 / Tela 创作台", "video", "h3WorkbenchChip", "打开本机或远程 H3 / Tela Studio 创作工作台",
+                   [this] { openH3Workbench(); });
 
-    auto productionCaption = label("制作", "overline");
-    productionCaption->setStyleSheet("color:#626674;font-size:10px;letter-spacing:1.2px;padding-left:10px;");
-    sidebar->addSpacing(12);
-    sidebar->addWidget(productionCaption);
-    sidebar->addSpacing(2);
+    sidebar->addSpacing(8);
+    addSideSection("制作管线");
     addNav(sidebar, 5);
     addNav(sidebar, 2);
     addNav(sidebar, 6);
@@ -1430,19 +1422,20 @@ void Window::buildWorkspace() {
     auto stagesPanel = new QWidget;
     stagesPanel->setObjectName("workspaceStages");
     auto stageLinks = new QVBoxLayout(stagesPanel);
-    stageLinks->setContentsMargins(10, 0, 0, 0);
-    stageLinks->setSpacing(1);
+    stageLinks->setContentsMargins(10, 2, 0, 2);
+    stageLinks->setSpacing(2);
     for (const int i : {1, 3, 7, 4}) addNav(stageLinks, i);
     auto stageDisclosure = new QToolButton;
     stageDisclosure->setObjectName("workspaceStageDisclosure");
-    stageDisclosure->setText("专业制作");
+    stageDisclosure->setText("专业制作环节");
     stageDisclosure->setAccessibleDescription("展开导演设计、分镜板、镜头画布和剪辑与声音");
     stageDisclosure->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     stageDisclosure->setArrowType(Qt::RightArrow);
     stageDisclosure->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     stageDisclosure->setStyleSheet("QToolButton {text-align:left;border:1px solid transparent;border-radius:8px;"
-                                   "padding:7px 10px;color:#8F93A0;} QToolButton:hover {background:#1C1F27;color:#EDECE8;}"
-                                   "QToolButton:focus {border-color:#8C6BFF;}");
+                                   "padding:7px 10px;color:#8A8FA3;font-size:12px;font-weight:500;} "
+                                   "QToolButton:hover {background:rgba(255,255,255,0.05);color:#F2F1EC;}"
+                                   "QToolButton:focus {border-color:#8B6DFF;}");
     stageDisclosure->setCheckable(true);
     const bool expanded = store_.setting("director-navigation")["professional"].toBool();
     stagesPanel->setVisible(expanded);
@@ -1453,20 +1446,44 @@ void Window::buildWorkspace() {
         stageDisclosure->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
         guard([&] { store_.setSetting("director-navigation", {{"professional", open}}); });
     });
-    sidebar->addSpacing(8);
+    sidebar->addSpacing(4);
     sidebar->addWidget(stageDisclosure);
     sidebar->addWidget(stagesPanel);
+
+    sidebar->addSpacing(8);
+    addSideSection("OS 底座");
+    addPlatformNav("算力与模型线路", "cpu", "workspaceProviders", "配置在线 API / 本机引擎 / 私有服务器算力与主备回退",
+                   [this] {
+                       ProviderSettingsDialog dialog(store_, this);
+                       dialog.exec();
+                       renderRail();
+                   });
+    addPlatformNav("行业 Pack 与团队", "team", "workspaceTeamCenter",
+                   "管理行业 Pack、导出/导入零私钥团队配置包与查看效能看板", [this] {
+                       TeamCenterDialog dialog(store_, appRoot_, project_["id"].toString(), this);
+                       dialog.exec();
+                   });
+    addPlatformNav("用量与费用统计", "wallet", "workspaceUsageAnalytics",
+                   "打开用量与费用统计中心：查看三模算力分布、Token/媒体产出、缓存节省与导出 CSV 报表",
+                   [this] { billingDetails(); });
+    addPlatformNav("60 秒快速向导", "sparkle", "workspaceOnboarding",
+                   "一键扫描本机/服务器引擎并创建行业开箱示例工程", [this] { openOnboardingWizard(); });
+
     sidebar->addStretch();
 
-    auto recordsActions = new QHBoxLayout;
-    recordsActions->setSpacing(4);
+    auto sideDivider = new QFrame;
+    sideDivider->setObjectName("divider");
+    sidebar->addWidget(sideDivider);
+    sidebar->addSpacing(6);
+
+    auto footerActions = new QHBoxLayout;
+    footerActions->setSpacing(6);
     auto historyButton = button("版本历史", [this] { history(); });
-    historyButton->setProperty("secondary", true);
-    historyButton->setStyleSheet("border:0;color:#8F93A0;padding:6px;");
-    recordsActions->addWidget(historyButton);
-    recordsActions->addStretch();
-    sidebar->addLayout(recordsActions);
-    auto archiveButton = button("作品库", [this] {
+    historyButton->setProperty("ghost", true);
+    historyButton->setFixedHeight(28);
+    historyButton->setStyleSheet("QPushButton{background:transparent;border:0;color:#8A8FA3;padding:4px 8px;font-size:12px;}"
+                                 "QPushButton:hover{background:rgba(255,255,255,0.06);color:#F2F1EC;border-radius:6px;}");
+    auto archiveButton = button("返回首页", [this] {
         if (leaveEdits()) {
             stopPlayback();
             archive_->setProjects(store_.projects(), project_);
@@ -1475,12 +1492,17 @@ void Window::buildWorkspace() {
         }
     });
     archiveButton->setObjectName("directorArchiveHome");
-    archiveButton->setProperty("secondary", true);
-    archiveButton->setStyleSheet("text-align:left;border:0;color:#8F93A0;padding:7px 6px;");
-    sidebar->addWidget(archiveButton);
-    sidebar->addSpacing(8);
-    auto version = label("FBW-X 导演台  " + QCoreApplication::applicationVersion(), "status");
-    version->setStyleSheet("color:#4F535E;font-size:10px;padding-left:6px;");
+    archiveButton->setProperty("ghost", true);
+    archiveButton->setFixedHeight(28);
+    archiveButton->setStyleSheet("QPushButton{background:transparent;border:0;color:#8A8FA3;padding:4px 8px;font-size:12px;}"
+                                 "QPushButton:hover{background:rgba(255,255,255,0.06);color:#F2F1EC;border-radius:6px;}");
+    footerActions->addWidget(historyButton);
+    footerActions->addWidget(archiveButton);
+    footerActions->addStretch();
+    sidebar->addLayout(footerActions);
+
+    auto version = label("FBW-X OS · v" + QCoreApplication::applicationVersion(), "mono");
+    version->setStyleSheet("font-family:'Cascadia Mono','Consolas';color:#545A6E;font-size:10px;padding:2px 8px 0;");
     sidebar->addWidget(version);
     body->addWidget(side);
 
@@ -1494,19 +1516,31 @@ void Window::buildWorkspace() {
     auto heading = new QWidget;
     heading->setObjectName("workspaceHeading");
     auto headingLayout = new QHBoxLayout(heading);
-    headingLayout->setContentsMargins(30, 18, 26, 4);
-    headingLayout->setSpacing(12);
+    headingLayout->setContentsMargins(32, 16, 26, 14);
+    headingLayout->setSpacing(10);
     auto titleBlock = new QVBoxLayout;
-    titleBlock->setSpacing(4);
+    titleBlock->setSpacing(3);
     pageTitle_ = label("", "pageTitle");
     pageTitle_->setWordWrap(false);
     pageSub_ = label("", "caption");
     pageSub_->setWordWrap(false);
-    pageSub_->setStyleSheet("color:#767A87;font-size:11px;");
+    pageSub_->setStyleSheet("color:#7C8296;font-size:12px;");
     titleBlock->addWidget(pageTitle_);
     titleBlock->addWidget(pageSub_);
     headingLayout->addLayout(titleBlock);
     headingLayout->addStretch();
+    connection_ = label("导演未连接", "status");
+    connection_->setTextFormat(Qt::PlainText);
+    connection_->setWordWrap(false);
+    connection_->setFixedHeight(28);
+    connection_->setStyleSheet("background:#161A25;border:1px solid #292F41;border-radius:14px;color:#B8BCCB;font-size:11px;font-weight:600;padding:0 12px;");
+    headingLayout->addWidget(connection_);
+    runChip_ = button("制作队列", [this] { showStage(5); });
+    runChip_->setObjectName("runChip");
+    runChip_->setProperty("chip", true);
+    runChip_->setFixedHeight(28);
+    runChip_->setToolTip("查看制作队列与任务回执");
+    headingLayout->addWidget(runChip_);
     railToggle_ = button("", [this] {
         railVisible_ = !railVisible_;
         store_.setSetting("workbench-rail", Object{{"visible", railVisible_}});
@@ -1514,36 +1548,13 @@ void Window::buildWorkspace() {
         railToggle_->setChecked(railVisible_);
     });
     railToggle_->setObjectName("railToggle");
-    railToggle_->setIcon(Theme::icon("info", Theme::textSecondary, 16));
-    railToggle_->setFixedSize(30, 30);
+    railToggle_->setIcon(Theme::icon("info", Theme::textSecondary, 15));
+    railToggle_->setFixedSize(28, 28);
     railToggle_->setCheckable(true);
     railToggle_->setChecked(railVisible_);
-    railToggle_->setToolTip("显示或隐藏制作状态");
+    railToggle_->setToolTip("显示或隐藏右侧状态栏");
     railToggle_->setAccessibleName("制作状态");
     headingLayout->addWidget(railToggle_);
-    runChip_ = button("制作队列", [this] { showStage(5); });
-    runChip_->setObjectName("runChip");
-    runChip_->setProperty("chip", true);
-    runChip_->setFixedHeight(28);
-    runChip_->setToolTip("查看制作队列与任务回执");
-    headingLayout->addWidget(runChip_);
-    auto h3Chip = button("H3 工作台", [this] { openH3Workbench(); });
-    h3Chip->setObjectName("h3WorkbenchChip");
-    h3Chip->setProperty("chip", true);
-    h3Chip->setFixedHeight(28);
-    h3Chip->setToolTip("打开 H3 / Tela Studio 工作台");
-    headingLayout->addWidget(h3Chip);
-    auto wfChip = button("工作流", [this] { openWorkflowStudio(); });
-    wfChip->setObjectName("workflowStudioChip");
-    wfChip->setProperty("chip", true);
-    wfChip->setFixedHeight(28);
-    wfChip->setToolTip("打开声明式 SOP 工作流与质检自愈编排台");
-    headingLayout->addWidget(wfChip);
-    connection_ = label("导演未连接", "status");
-    connection_->setTextFormat(Qt::PlainText);
-    connection_->setWordWrap(false);
-    connection_->setStyleSheet("color:#767A87;font-size:11px;");
-    headingLayout->addWidget(connection_);
     roomLayout->addWidget(heading);
 
     auto workArea = new QWidget;
@@ -1612,17 +1623,27 @@ void Window::buildWorkspace() {
                           "QToolButton::menu-button{width:13px;border:0;}QToolButton:focus{border:1px solid #8C6BFF;border-radius:5px;}");
     controls->addWidget(attach, 0, Qt::AlignVCenter);
     auto skillsButton = button("/ 技能", [this] {
-        QMenu menu;
-        auto director = menu.addAction("导演创作");
-        auto action = menu.exec(QCursor::pos());
+        QMenu menu(this);
+        auto director = menu.addAction("导演创作 · 通用导演系统");
+        menu.addSeparator();
+        QMap<QAction *, QString> skillPrompts;
+        for (const auto &entry : PackRegistry::activeSkills(store_, appRoot_)) {
+            const auto sk = entry.toObject();
+            auto *act = menu.addAction(QString("[%1] %2").arg(sk["pack_id"].toString(), sk["title"].toString()));
+            skillPrompts.insert(act, QString("调用技能「%1」：").arg(sk["title"].toString()));
+        }
+        auto *action = menu.exec(QCursor::pos());
         if (action == director)
             composer_->insertPlainText("使用通用导演系统，");
+        else if (skillPrompts.contains(action))
+            composer_->insertPlainText(skillPrompts.value(action));
         composer_->setFocus();
     });
     skillsButton->setObjectName("directorSkills");
-    const QString composerControlStyle = "QPushButton {border:1px solid transparent;border-radius:5px;"
-        "padding:3px 8px;min-height:0;} QPushButton:hover {background:#eee9df;}"
-        "QPushButton:focus {border-color:#8C6BFF;} QPushButton:disabled {color:#6F7380;}";
+    const QString composerControlStyle = "QPushButton {background:transparent;color:#B4B8C7;border:1px solid transparent;border-radius:7px;"
+        "padding:4px 9px;min-height:0;font-size:12px;font-weight:500;} "
+        "QPushButton:hover {background:rgba(255,255,255,0.07);color:#F2F1EC;border-color:#2D3346;}"
+        "QPushButton:focus {border-color:#8B6DFF;} QPushButton:disabled {color:#5A5F70;}";
     skillsButton->setStyleSheet(composerControlStyle);
     skillsButton->setFixedHeight(32);
     controls->addWidget(skillsButton, 0, Qt::AlignVCenter);
@@ -1726,13 +1747,13 @@ void Window::buildWorkspace() {
 
     rail_ = new QWidget;
     rail_->setObjectName("railPanel");
-    rail_->setFixedWidth(272);
+    rail_->setFixedWidth(284);
     auto railOuter = new QVBoxLayout(rail_);
-    railOuter->setContentsMargins(14, 16, 14, 14);
-    railOuter->setSpacing(8);
+    railOuter->setContentsMargins(14, 14, 14, 14);
+    railOuter->setSpacing(10);
     auto railHead = new QHBoxLayout;
-    auto railTitle = label("制作状态", "overline");
-    railTitle->setStyleSheet("color:#A48BFF;font-size:10px;letter-spacing:1.4px;");
+    auto railTitle = label("实时状态与算力", "overline");
+    railTitle->setStyleSheet("color:#A993FF;font-size:10px;font-weight:700;letter-spacing:1.4px;");
     railHead->addWidget(railTitle);
     railHead->addStretch();
     auto railClose = button("", [this] {
@@ -1742,9 +1763,9 @@ void Window::buildWorkspace() {
         if (railToggle_) railToggle_->setChecked(false);
     });
     railClose->setIcon(Theme::icon("close", Theme::textMuted, 12));
-    railClose->setFixedSize(22, 22);
-    railClose->setStyleSheet("border:0;padding:0;");
-    railClose->setToolTip("收起制作状态");
+    railClose->setFixedSize(24, 24);
+    railClose->setProperty("iconOnly", true);
+    railClose->setToolTip("收起右侧状态栏");
     railHead->addWidget(railClose);
     railOuter->addLayout(railHead);
     auto railScroll = new QScrollArea;
@@ -1753,7 +1774,7 @@ void Window::buildWorkspace() {
     auto railContent = new QWidget;
     railBody_ = new QVBoxLayout(railContent);
     railBody_->setContentsMargins(0, 0, 0, 0);
-    railBody_->setSpacing(8);
+    railBody_->setSpacing(10);
     railScroll->setWidget(railContent);
     railOuter->addWidget(railScroll, 1);
     body->addWidget(rail_);
@@ -1792,10 +1813,26 @@ void Window::renderRail() {
         }
         delete item;
     }
-    const auto section = [this](const QString &text) {
-        auto caption = label(text, "overline");
-        caption->setStyleSheet("color:#626674;font-size:10px;letter-spacing:1.2px;margin-top:8px;");
-        railBody_->addWidget(caption);
+    const auto makeCard = [this](const QString &title, const QString &dotColor = {}) -> QVBoxLayout * {
+        auto *card = new QFrame;
+        card->setObjectName("railCard");
+        auto *box = new QVBoxLayout(card);
+        box->setContentsMargins(12, 10, 12, 11);
+        box->setSpacing(6);
+        auto *head = new QHBoxLayout;
+        head->setSpacing(6);
+        if (!dotColor.isEmpty()) {
+            auto *dot = new QLabel("●");
+            dot->setStyleSheet(QString("color:%1;font-size:9px;").arg(dotColor));
+            head->addWidget(dot);
+        }
+        auto *caption = label(title, "overline");
+        caption->setStyleSheet("color:#959BB0;font-size:11px;font-weight:700;letter-spacing:0.9px;");
+        head->addWidget(caption);
+        head->addStretch();
+        box->addLayout(head);
+        railBody_->addWidget(card);
+        return box;
     };
 
     Object active;
@@ -1811,42 +1848,79 @@ void Window::renderRail() {
         else if (job["status"] == "failed") ++failed;
     }
 
-    section("本回合");
+    // Card 1: Current Agent Turn
+    auto *turnBox = makeCard("本回合状态", active.isEmpty() ? "#6B7082" : "#8B6DFF");
     QString runText = "空闲，等待你的指令";
     if (!active.isEmpty()) {
         const auto summary = s(active, "live_thinking_summary").trimmed();
         runText = displayStatus(s(active, "status")) + (summary.isEmpty() ? QString()
-            : " · " + fontMetrics().elidedText(summary, Qt::ElideRight, 210));
+            : " · " + fontMetrics().elidedText(summary, Qt::ElideRight, 200));
     }
-    auto runLabel = label(runText, "cardBody");
+    auto *runLabel = label(runText, "cardBody");
+    runLabel->setStyleSheet(QString("font-size:12px;color:%1;").arg(active.isEmpty() ? "#A4A8B8" : "#F2F1EC"));
     runLabel->setWordWrap(true);
-    railBody_->addWidget(runLabel);
+    turnBox->addWidget(runLabel);
     if (!active.isEmpty()) {
-        auto idLabel = label(s(active, "id"), "mono");
-        idLabel->setStyleSheet("font-family:'Consolas';font-size:10px;color:#6F7380;");
-        railBody_->addWidget(idLabel);
+        auto *idLabel = label(s(active, "id"), "mono");
+        turnBox->addWidget(idLabel);
     }
 
-    section("队列");
-    auto counts = label(QString("排队 %1 · 执行 %2 · 失败 %3").arg(queued).arg(running).arg(failed), "cardBody");
-    counts->setStyleSheet(QString("font-size:12px;color:%1;").arg(failed ? "#FF6B72" : "#A7AAB5"));
-    railBody_->addWidget(counts);
-    if (stage_ != 5)
-        railBody_->addWidget(button("打开制作队列", [this] { showStage(5); }));
+    // Card 2: Hybrid Compute Fabric Snapshot (Online / Local / Remote Server)
+    int onlineCount = 0, localCount = 0, remoteCount = 0;
+    for (const auto &entry : LocalProviders::load(store_)) {
+        const auto p = entry.toObject();
+        const QString dep = p["deployment"].toString("online");
+        if (dep == "local") ++localCount;
+        else if (dep == "remote_server") ++remoteCount;
+        else ++onlineCount;
+    }
+    auto *computeBox = makeCard("三模混合算力", (onlineCount + localCount + remoteCount) > 0 ? "#3AD29F" : "#F5B84F");
+    auto *computeMetrics = label(QString("在线 %1  ·  本机 %2  ·  服务器 %3")
+                                     .arg(onlineCount)
+                                     .arg(localCount)
+                                     .arg(remoteCount),
+                                 "mono");
+    computeMetrics->setStyleSheet("font-family:'Cascadia Mono','Consolas';font-size:11px;color:#CFD3E2;");
+    computeBox->addWidget(computeMetrics);
+    auto *openCompute = button("管理算力与回退", [this] {
+        ProviderSettingsDialog dialog(store_, this);
+        dialog.exec();
+        renderRail();
+    });
+    openCompute->setProperty("chip", true);
+    openCompute->setFixedHeight(26);
+    computeBox->addWidget(openCompute);
+
+    // Card 3: Production Queue
+    auto *queueBox = makeCard("制作队列", failed > 0 ? "#FF6B78" : (running > 0 ? "#8B6DFF" : "#3AD29F"));
+    auto *counts = label(QString("排队 %1  ·  执行 %2  ·  失败 %3").arg(queued).arg(running).arg(failed), "mono");
+    counts->setStyleSheet(QString("font-family:'Cascadia Mono','Consolas';font-size:11px;color:%1;")
+                              .arg(failed ? "#FF8792" : "#CFD3E2"));
+    queueBox->addWidget(counts);
+    if (stage_ != 5) {
+        auto *openQ = button("打开制作队列", [this] { showStage(5); });
+        openQ->setProperty("chip", true);
+        openQ->setFixedHeight(26);
+        queueBox->addWidget(openQ);
+    }
 
     int pending = 0;
     for (const auto &value : VideoSubmission::proposals(store_, s(project_, "id")))
         if (value.toObject()["status"] == "proposed") ++pending;
     if (pending > 0) {
-        section("待处理");
-        auto pendingLabel = label(QString("%1 项需要你确认").arg(pending), "cardBody");
-        pendingLabel->setStyleSheet("font-size:12px;color:#F0B65A;");
-        railBody_->addWidget(pendingLabel);
-        railBody_->addWidget(button("回到导演对话", [this] { showStage(0); composer_->setFocus(); }));
+        auto *pendingBox = makeCard("待确认事项", "#F5B84F");
+        auto *pendingLabel = label(QString("%1 项提案等待你确认").arg(pending), "cardBody");
+        pendingLabel->setStyleSheet("font-size:12px;color:#F5B84F;font-weight:500;");
+        pendingBox->addWidget(pendingLabel);
+        auto *goChat = button("回到导演对话", [this] { showStage(0); composer_->setFocus(); });
+        goChat->setProperty("chip", true);
+        goChat->setFixedHeight(26);
+        pendingBox->addWidget(goChat);
     }
 
+    // Card 4: Recent Deliverables
     const auto media = store_.media(s(project_, "id"));
-    section("最近成果");
+    auto *mediaBox = makeCard("最近成果");
     int shown = 0;
     for (int index = media.size() - 1; index >= 0 && shown < 3; --index) {
         const auto item = media[index].toObject();
@@ -1854,28 +1928,29 @@ void Window::renderRail() {
         if (kind != "video" && kind != "image") continue;
         const auto id = s(item, "id");
         const auto name = s(item, "name");
-        auto link = button(fontMetrics().elidedText(name, Qt::ElideMiddle, 200),
-                           [this, id] { reviewMedia(id, true); });
-        link->setStyleSheet("text-align:left;border:0;padding:5px 4px;font-size:12px;color:#B7A4FF;");
+        auto *link = button(fontMetrics().elidedText(name, Qt::ElideMiddle, 210),
+                            [this, id] { reviewMedia(id, true); });
+        link->setStyleSheet("QPushButton{background:transparent;text-align:left;border:0;border-radius:6px;padding:4px 6px;font-size:12px;color:#C4B5FF;}"
+                            "QPushButton:hover{background:rgba(139,109,255,0.14);color:#FFFFFF;}");
         link->setToolTip(name);
-        railBody_->addWidget(link);
+        mediaBox->addWidget(link);
         ++shown;
     }
     if (shown == 0) {
-        auto empty = label("还没有可播放的成果", "cardBody");
-        empty->setStyleSheet("font-size:12px;color:#6F7380;");
-        railBody_->addWidget(empty);
+        auto *empty = label("暂无已交付的画面或成片", "cardBody");
+        empty->setStyleSheet("font-size:12px;color:#6B7082;");
+        mediaBox->addWidget(empty);
     }
 
-    section("项目");
-    auto stats = label(QString("%1 个场次 · %2 个镜头 · REV %3")
-                           .arg(project_["scenes"].toArray().size())
-                           .arg(project_["shots"].toArray().size())
-                           .arg(project_["revision"].toInt()),
-                       "cardBody");
-    stats->setStyleSheet("font-size:12px;color:#A7AAB5;");
-    stats->setWordWrap(true);
-    railBody_->addWidget(stats);
+    // Card 5: Project Overview
+    auto *projBox = makeCard("当前工程");
+    auto *stats = label(QString("%1 场  ·  %2 镜  ·  REV %3")
+                            .arg(project_["scenes"].toArray().size())
+                            .arg(project_["shots"].toArray().size())
+                            .arg(project_["revision"].toInt()),
+                        "mono");
+    stats->setStyleSheet("font-family:'Cascadia Mono','Consolas';font-size:11px;color:#A4A8B8;");
+    projBox->addWidget(stats);
     railBody_->addStretch(1);
 
     rail_->setVisible(railVisible_ && width() >= 1280 && stage_ != 4 && stage_ != 7);

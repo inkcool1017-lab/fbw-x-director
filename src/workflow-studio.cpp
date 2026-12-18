@@ -18,14 +18,7 @@ QString nodeStatusBadge(const QString &status) {
 WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     : QWidget(parent), store_(store) {
     setStyleSheet(R"(
-        QWidget#workflowStudio { background:#12141A; color:#EAE8E3; }
-        QLabel { color:#C5C2BA; font-size:12px; }
-        QListWidget, QPlainTextEdit, QComboBox { background:#191C24; color:#F2F0EB; border:1px solid #2D3240; border-radius:7px; padding:6px; }
-        QListWidget::item { padding:8px; border-radius:5px; }
-        QListWidget::item:selected { background:#2D2554; color:#FFFFFF; }
-        QPushButton { background:#232734; color:#EDEAE4; border:1px solid #353B4B; border-radius:6px; padding:6px 12px; }
-        QPushButton:hover { background:#2C3142; }
-        QPushButton#primary { background:#7C5CFF; border-color:#7C5CFF; color:#FFFFFF; font-weight:600; }
+        QWidget#workflowStudio { background:#0A0B0F; color:#F2F1EC; }
     )");
     setObjectName("workflowStudio");
 

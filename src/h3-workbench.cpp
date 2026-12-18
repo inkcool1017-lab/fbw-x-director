@@ -197,19 +197,23 @@ H3Workbench::H3Workbench(Store &store, QWidget *parent)
     layout->setSpacing(0);
     auto *bar = new QWidget;
     bar->setObjectName("h3WorkbenchBar");
+    bar->setStyleSheet("QWidget#h3WorkbenchBar { background:#0F1117; border-bottom:1px solid #1C202B; }");
     auto *barLayout = new QHBoxLayout(bar);
     barLayout->setContentsMargins(18, 10, 18, 10);
-    auto *back = new QPushButton("返回导演台");
+    auto *back = new QPushButton("← 返回导演台");
+    back->setProperty("chip", true);
     back->setCursor(Qt::PointingHandCursor);
     auto *title = new QLabel("H3 / Tela 创作工作台");
-    title->setStyleSheet("font-weight:600;color:#2b2f38;");
+    title->setStyleSheet("font-family:'Segoe UI Variable Display','Noto Sans SC';font-size:15px;font-weight:700;color:#F5F4F0;");
     endpointLabel_ = new QLabel;
-    endpointLabel_->setStyleSheet("color:#6d7280;font-size:12px;");
+    endpointLabel_->setStyleSheet("font-family:'Cascadia Mono','Consolas';color:#8A8FA3;font-size:11px;background:#151822;border:1px solid #242938;border-radius:6px;padding:3px 8px;");
     status_ = new QLabel("正在连接 H3 / Tela 服务...");
-    status_->setStyleSheet("color:#6d7280;");
+    status_->setStyleSheet("color:#A4A8B8;font-size:12px;");
     auto *reconnect = new QPushButton("重新连接");
+    reconnect->setProperty("chip", true);
     reconnect->setCursor(Qt::PointingHandCursor);
-    auto *config = new QPushButton("配置本地/服务器");
+    auto *config = new QPushButton("配置本地 / 服务器");
+    config->setProperty("primary", true);
     config->setCursor(Qt::PointingHandCursor);
 
     barLayout->addWidget(back);

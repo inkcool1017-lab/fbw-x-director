@@ -32,21 +32,11 @@ QString healthBadge(const Object &stats) {
 
 ProviderSettingsDialog::ProviderSettingsDialog(Store &store, QWidget *parent)
     : QDialog(parent), store_(store), presets_(LocalProviders::presets()) {
-    setWindowTitle("模型与算力线路 · 在线 / 本机 / 私有服务器");
-    setMinimumSize(980, 640);
+    setWindowTitle("混合算力与模型线路 · 在线 / 本机 / 私有服务器");
+    setMinimumSize(1020, 660);
     setStyleSheet(R"(
-        QDialog { background:#14161C; color:#E8E6E1; }
-        QLabel { color:#B9B5AE; font-size:12px; }
-        QLineEdit, QComboBox, QSpinBox, QPlainTextEdit { background:#1B1E26; color:#F2F0EB; border:1px solid #30343F;
-            border-radius:6px; padding:5px 8px; }
-        QListWidget { background:#101217; color:#E8E6E1; border:1px solid #2A2E38; border-radius:8px; }
-        QListWidget::item { padding:8px; }
-        QListWidget::item:selected { background:#2B2350; color:#FFFFFF; }
-        QPushButton { background:#232733; color:#EDEAE4; border:1px solid #343947; border-radius:6px; padding:6px 11px; }
-        QPushButton:hover { background:#2C3040; }
-        QPushButton#primary { background:#7C5CFF; border-color:#7C5CFF; color:#FFFFFF; font-weight:600; }
-        QLabel#status { color:#A9A4F5; }
-        QCheckBox { color:#CFCBC2; }
+        QDialog { background:#0E1016; color:#F2F1EC; }
+        QLabel#status { color:#B9A6FF; font-weight:500; }
     )");
 
     auto *layout = new QVBoxLayout(this);

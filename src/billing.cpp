@@ -1,5 +1,8 @@
 #include "billing.h"
+#include "usage-analytics.h"
 #include "window.h"
+#include <QFileDialog>
+#include <QPainter>
 #include "access.h"
 #include <algorithm>
 #include <cmath>
@@ -188,43 +191,265 @@ QString Billing::amount(const QJsonValue &value, const QString &unit) {
     return (unit == "CNY" ? "¥" : "US$") + number;
 }
 
+namespace {
+class TopologyBar final : public QWidget {
+  public:
+    explicit TopologyBar(QWidget *parent = nullptr) : QWidget(parent) { setFixedHeight(14); }
+    void setCounts(int online, int local, int remote) {
+        online_ = qMax(0, online);
+        local_ = qMax(0, local);
+        remote_ = qMax(0, remote);
+        update();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF track(0, 2, width(), height() - 4);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor("#1C202D"));
+        p.drawRoundedRect(track, 5, 5);
+        const int total = online_ + local_ + remote_;
+        if (total <= 0) return;
+        double x = track.left();
+        auto drawSeg = [&](int count, const QColor &color) {
+            if (count <= 0) return;
+            const double w = qMax(6.0, track.width() * (double(count) / double(total)));
+            const double clippedW = qMin(w, track.right() - x);
+            if (clippedW <= 0.5) return;
+            p.setBrush(color);
+            p.drawRoundedRect(QRectF(x, track.top(), clippedW, track.height()), 4, 4);
+            x += clippedW + 2.0;
+        };
+        drawSeg(online_, QColor("#8B6DFF"));
+        drawSeg(local_, QColor("#3AD29F"));
+        drawSeg(remote_, QColor("#63B3FF"));
+    }
+
+  private:
+    int online_ = 0, local_ = 0, remote_ = 0;
+};
+} // namespace
+
 bool Window::billingDetails(const QString &requiredCurrency) {
     Q_UNUSED(requiredCurrency);
     QDialog dialog(this);
     dialog.setObjectName("billingDialog");
-    dialog.setWindowTitle("费用明细 · " + project_["title"].toString());
+    dialog.setWindowTitle("用量与费用统计中心 · " + project_["title"].toString());
     const auto area = screen() ? screen()->availableGeometry() : QRect(0, 0, 1440, 940);
-    dialog.resize(qMin(1060, area.width() - 32), qMin(780, area.height() - 40));
+    dialog.resize(qMin(1160, area.width() - 32), qMin(820, area.height() - 40));
     if (Access::offlineTest()) dialog.setAttribute(Qt::WA_ShowWithoutActivating);
-    auto layout = new QVBoxLayout(&dialog);
-    layout->setContentsMargins(24, 24, 24, 20);
-    layout->addWidget(new QLabel("以下为本机已归档任务明细（非服务器全量，可能不含独立审查等记录）", &dialog));
-    auto total = new QLabel;
+
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(22, 18, 22, 18);
+    layout->setSpacing(12);
+
+    // ---- Header row ----
+    auto *headerRow = new QHBoxLayout;
+    auto *titleBox = new QVBoxLayout;
+    titleBox->setSpacing(2);
+    auto *title = new QLabel("用量与费用统计中心", &dialog);
+    title->setObjectName("pageTitle");
+    auto *subtitle = new QLabel("实时汇总在线 API、本机免费引擎、私有服务器算力用量与工作流缓存节省", &dialog);
+    subtitle->setObjectName("caption");
+    titleBox->addWidget(title);
+    titleBox->addWidget(subtitle);
+    headerRow->addLayout(titleBox);
+    headerRow->addStretch();
+
+    auto *scopePicker = new QComboBox(&dialog);
+    scopePicker->addItem("当前项目", project_["id"].toString());
+    scopePicker->addItem("全工作室所有项目", QString());
+    scopePicker->setFixedHeight(32);
+    auto *refreshBtn = new QPushButton("刷新统计", &dialog);
+    refreshBtn->setProperty("chip", true);
+    refreshBtn->setFixedHeight(32);
+    auto *exportCsvBtn = new QPushButton("导出 CSV 报表", &dialog);
+    exportCsvBtn->setProperty("primary", true);
+    exportCsvBtn->setFixedHeight(32);
+    headerRow->addWidget(scopePicker);
+    headerRow->addWidget(refreshBtn);
+    headerRow->addWidget(exportCsvBtn);
+    layout->addLayout(headerRow);
+
+    // ---- 4 Executive KPI Cards ----
+    auto *kpiRow = new QHBoxLayout;
+    kpiRow->setSpacing(10);
+    auto makeKpiCard = [&](const QString &labelText, const QString &accentHex, QLabel *&valueOut, QLabel *&subOut) {
+        auto *card = new QFrame(&dialog);
+        card->setObjectName("panel");
+        auto *box = new QVBoxLayout(card);
+        box->setContentsMargins(14, 12, 14, 12);
+        box->setSpacing(4);
+        auto *lbl = new QLabel(labelText, card);
+        lbl->setObjectName("overline");
+        valueOut = new QLabel("0", card);
+        valueOut->setStyleSheet(QString("font-family:'Segoe UI Variable Display','Cascadia Mono';font-size:22px;font-weight:700;color:%1;").arg(accentHex));
+        subOut = new QLabel("", card);
+        subOut->setStyleSheet("color:#959BB0;font-size:11px;font-weight:500;");
+        subOut->setWordWrap(true);
+        box->addWidget(lbl);
+        box->addWidget(valueOut);
+        box->addWidget(subOut);
+        kpiRow->addWidget(card, 1);
+    };
+    QLabel *kpiCallsVal = nullptr, *kpiCallsSub = nullptr;
+    QLabel *kpiCostVal = nullptr, *kpiCostSub = nullptr;
+    QLabel *kpiMediaVal = nullptr, *kpiMediaSub = nullptr;
+    QLabel *kpiEffVal = nullptr, *kpiEffSub = nullptr;
+    makeKpiCard("总调用与执行", "#F5F4F0", kpiCallsVal, kpiCallsSub);
+    makeKpiCard("累计费用与节省", "#B7A4FF", kpiCostVal, kpiCostSub);
+    makeKpiCard("Token 与多模态产出", "#63B3FF", kpiMediaVal, kpiMediaSub);
+    makeKpiCard("缓存命中与质检通过", "#3AD29F", kpiEffVal, kpiEffSub);
+    layout->addLayout(kpiRow);
+
+    // ---- Visual Analytics Strip (Topology Split + Top Providers) ----
+    auto *vizRow = new QHBoxLayout;
+    vizRow->setSpacing(10);
+
+    auto *topoCard = new QFrame(&dialog);
+    topoCard->setObjectName("panel");
+    auto *topoBox = new QVBoxLayout(topoCard);
+    topoBox->setContentsMargins(14, 12, 14, 12);
+    topoBox->setSpacing(8);
+    auto *topoTitle = new QLabel("三模混合算力分布（在线 / 本机 / 私有服务器）", topoCard);
+    topoTitle->setObjectName("sectionTitle");
+    auto *topoBar = new TopologyBar(topoCard);
+    auto *topoLegend = new QLabel(topoCard);
+    topoLegend->setObjectName("mono");
+    topoBox->addWidget(topoTitle);
+    topoBox->addWidget(topoBar);
+    topoBox->addWidget(topoLegend);
+    vizRow->addWidget(topoCard, 1);
+
+    auto *provCard = new QFrame(&dialog);
+    provCard->setObjectName("panel");
+    auto *provBox = new QVBoxLayout(provCard);
+    provBox->setContentsMargins(14, 12, 14, 12);
+    provBox->setSpacing(6);
+    auto *provTitle = new QLabel("高频模型与线路排行", provCard);
+    provTitle->setObjectName("sectionTitle");
+    auto *provSummary = new QLabel("暂无调用记录", provCard);
+    provSummary->setObjectName("mono");
+    provSummary->setWordWrap(true);
+    provBox->addWidget(provTitle);
+    provBox->addWidget(provSummary);
+    vizRow->addWidget(provCard, 1);
+    layout->addLayout(vizRow);
+
+    // Preserved billingTotals summary label for legacy & self-test readback
+    auto *total = new QLabel(&dialog);
     total->setObjectName("billingTotals");
+    total->setStyleSheet("color:#B8BCCB;font-size:12px;font-weight:600;padding:2px 2px;");
     total->setWordWrap(true);
     layout->addWidget(total);
-    auto table = new QTableWidget;
+
+    // ---- Tabbed Detailed Ledger ----
+    auto *tabs = new QTabWidget(&dialog);
+    auto *table = new QTableWidget(&dialog);
     table->setObjectName("billingTable");
-    table->setMinimumHeight(80);
+    table->setMinimumHeight(140);
     table->setColumnCount(9);
-    table->setHorizontalHeaderLabels({"时间", "任务", "模型", "计费状态", "预估", "按用量计费", "已确认扣款",
-                                      "已确认退款", "预留 / 释放"});
+    table->setHorizontalHeaderLabels({"时间", "任务", "模型 / 线路", "计费与执行状态", "预估", "按用量计费",
+                                      "已确认扣款", "已确认退款", "预留 / 释放"});
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table->setAlternatingRowColors(false);
+    table->setAlternatingRowColors(true);
     table->verticalHeader()->hide();
     table->horizontalHeader()->setStretchLastSection(true);
-    layout->addWidget(table, 1);
-    auto note = new QLabel("费用按 API "
-                           "原币种记录。按用量计费依据供应商单价及真实用量计算，扣款与退款以供应商回执为准。"
-                           "价格来源、Token 用量及预留情况可在模型提示中查看。");
+    tabs->addTab(table, "用量与费用明细账单");
+
+    auto *projectTable = new QTableWidget(&dialog);
+    projectTable->setObjectName("projectUsageTable");
+    projectTable->setColumnCount(6);
+    projectTable->setHorizontalHeaderLabels({"项目名称", "镜头数", "图片 / 视频 / 音频", "总调用次数", "人民币费用 (¥)",
+                                             "美元费用 (US$)"});
+    projectTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    projectTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    projectTable->setAlternatingRowColors(true);
+    projectTable->verticalHeader()->hide();
+    projectTable->horizontalHeader()->setStretchLastSection(true);
+    tabs->addTab(projectTable, "跨项目成本核算");
+    layout->addWidget(tabs, 1);
+
+    auto *footerRow = new QHBoxLayout;
+    auto *note = new QLabel("本地/私有算力调用按零云端费用统计；在线 BYOK 按线路单价与真实回执实时核算。导出 CSV 可直接用 Excel / WPS 打开。", &dialog);
+    note->setObjectName("caption");
     note->setWordWrap(true);
-    layout->addWidget(note);
-    auto buttons = new QDialogButtonBox(QDialogButtonBox::Close);
-    auto refresh = buttons->addButton("刷新明细", QDialogButtonBox::ActionRole);
-    buttons->button(QDialogButtonBox::Close)->setText("关闭");
-    layout->addWidget(buttons);
+    auto *closeBtn = new QPushButton("关闭", &dialog);
+    closeBtn->setFixedHeight(32);
+    footerRow->addWidget(note, 1);
+    footerRow->addWidget(closeBtn);
+    layout->addLayout(footerRow);
+
+    Object currentReport;
     auto render = [&] {
+        const QString scopePid = scopePicker->currentData().toString();
+        currentReport = UsageAnalytics::summarize(store_, scopePid);
+        const auto sum = currentReport["summary"].toObject();
+        const auto topo = currentReport["topology"].toObject();
+
+        // Update 4 KPI Cards
+        const int calls = sum["total_calls"].toInt();
+        const int succ = sum["succeeded_calls"].toInt();
+        const int fail = sum["failed_calls"].toInt();
+        kpiCallsVal->setText(QString::number(calls));
+        kpiCallsSub->setText(QString("成功 %1 · 失败 %2 · 成功率 %3%")
+                                 .arg(succ)
+                                 .arg(fail)
+                                 .arg(calls > 0 ? qRound(100.0 * succ / calls) : 100));
+
+        const double cny = sum["cost_cny"].toDouble();
+        const double usd = sum["cost_usd"].toDouble();
+        QString costHeadline = QString("¥%1").arg(cny, 0, 'f', 2);
+        if (usd > 0.0001) costHeadline += QString("  /  $%1").arg(usd, 0, 'f', 3);
+        kpiCostVal->setText(costHeadline);
+        kpiCostSub->setText(QString("本机算力与缓存估算节省 ¥%1").arg(sum["estimated_saved_cny"].toDouble(), 0, 'f', 2));
+
+        const qint64 tokTotal = qRound64(sum["input_tokens"].toDouble() + sum["output_tokens"].toDouble());
+        kpiMediaVal->setText(tokTotal > 0 ? QString("%1 tok").arg(tokTotal)
+                                          : QString("%1 产出").arg(sum["image_count"].toInt() + sum["video_count"].toInt() +
+                                                                   sum["audio_count"].toInt()));
+        kpiMediaSub->setText(QString("图 %1 · 视频 %2 · 音频 %3")
+                                 .arg(sum["image_count"].toInt())
+                                 .arg(sum["video_count"].toInt())
+                                 .arg(sum["audio_count"].toInt()));
+
+        kpiEffVal->setText(QString("%1 命中").arg(sum["cache_hits"].toInt()));
+        kpiEffSub->setText(QString("工作流质检一次通过率 %1%")
+                               .arg(qRound(sum["qc_first_pass_rate"].toDouble() * 100.0)));
+
+        // Topology chart
+        const int onCnt = topo["online"].toInt();
+        const int locCnt = topo["local"].toInt();
+        const int remCnt = topo["remote_server"].toInt();
+        const int topoTotal = qMax(1, onCnt + locCnt + remCnt);
+        topoBar->setCounts(onCnt, locCnt, remCnt);
+        topoLegend->setText(QString("■ 在线 API %1 (%2%)   ■ 本机引擎 %3 (%4%)   ■ 私有服务器 %5 (%6%)")
+                                .arg(onCnt)
+                                .arg(qRound(100.0 * onCnt / topoTotal))
+                                .arg(locCnt)
+                                .arg(qRound(100.0 * locCnt / topoTotal))
+                                .arg(remCnt)
+                                .arg(qRound(100.0 * remCnt / topoTotal)));
+
+        // Top providers
+        QStringList topLines;
+        const auto provs = currentReport["providers"].toArray();
+        for (int i = 0; i < qMin(4, int(provs.size())); ++i) {
+            const auto p = provs[i].toObject();
+            topLines << QString("%1. %2 [%3] · %4 次 · 均耗时 %5ms · ¥%6")
+                            .arg(i + 1)
+                            .arg(p["name"].toString())
+                            .arg(p["deployment"].toString())
+                            .arg(p["calls"].toInt())
+                            .arg(int(p["avg_latency_ms"].toDouble()))
+                            .arg(p["cost_cny"].toDouble(), 0, 'f', 2);
+        }
+        provSummary->setText(topLines.isEmpty() ? "尚未产生模型调用，配置线路并启动工作流后自动统计。" : topLines.join('\n'));
+
+        // Legacy + BYOK Billing summary & billingTable (keeps exact contract for existing tests!)
         const auto summary = Billing::summarize(project_, store_.jobs(project_["id"].toString()));
         QStringList amounts;
         const auto units = summary["totals"].toObject();
@@ -243,10 +468,18 @@ bool Window::billingDetails(const QString &requiredCurrency) {
         if (summary["legacy"].toInt())
             amounts << QString("历史计费待核对 %1 项").arg(summary["legacy"].toInt());
         total->setText(amounts.join("   ·   "));
+
         const auto rows = summary["rows"].toArray();
-        if (rows.isEmpty())
-            total->setText("暂无费用回执");
-        table->setRowCount(rows.size());
+        const auto wfLedger = currentReport["ledger"].toArray();
+        Array extraWorkflowRows;
+        for (const auto &entry : wfLedger) {
+            if (entry.toObject()["source"].toString() == "workflow") extraWorkflowRows.append(entry);
+        }
+
+        if (rows.isEmpty() && extraWorkflowRows.isEmpty())
+            total->setText("暂无费用回执 · 当前本地与工作流统计已就绪");
+
+        table->setRowCount(rows.size() + extraWorkflowRows.size());
         for (int index = 0; index < rows.size(); ++index) {
             const auto row = rows[index].toObject();
             const auto unit = row["unit"].toString();
@@ -280,11 +513,56 @@ bool Window::billingDetails(const QString &requiredCurrency) {
             details.removeAll(QString());
             table->item(index, 2)->setToolTip(details.isEmpty() ? "价格及用量待回执" : details.join('\n'));
         }
+        for (int i = 0; i < extraWorkflowRows.size(); ++i) {
+            const auto wfRow = extraWorkflowRows[i].toObject();
+            const int rowIdx = rows.size() + i;
+            const QString unit = wfRow["unit"].toString("CNY");
+            const QString costStr = (unit == "USD" ? "US$" : "¥") + QString::number(wfRow["cost"].toDouble(), 'f', 4);
+            const QStringList cells{QDateTime::fromSecsSinceEpoch(qint64(wfRow["created"].toDouble()))
+                                        .toLocalTime()
+                                        .toString("MM-dd HH:mm"),
+                                    wfRow["task"].toString(),
+                                    QString("%1 [%2]").arg(wfRow["model"].toString(), wfRow["deployment"].toString()),
+                                    "工作流 · " + wfRow["status"].toString(),
+                                    costStr,
+                                    costStr,
+                                    wfRow["deployment"].toString() == "online" ? costStr : "¥0（本机/私有）",
+                                    "—",
+                                    QString("%1 ms").arg(int(wfRow["latency_ms"].toDouble()))};
+            for (int col = 0; col < cells.size(); ++col)
+                table->setItem(rowIdx, col, new QTableWidgetItem(cells[col]));
+        }
         table->resizeColumnsToContents();
         table->resizeRowsToContents();
+
+        // Cross-project cost accounting table
+        const auto projs = currentReport["projects"].toArray();
+        projectTable->setRowCount(projs.size());
+        for (int i = 0; i < projs.size(); ++i) {
+            const auto p = projs[i].toObject();
+            const QStringList cells{
+                p["title"].toString(),
+                QString::number(p["shots"].toInt()),
+                QString("%1 / %2 / %3").arg(p["images"].toInt()).arg(p["videos"].toInt()).arg(p["audios"].toInt()),
+                QString::number(p["calls"].toInt()),
+                QString("¥%1").arg(p["cost_cny"].toDouble(), 0, 'f', 3),
+                QString("US$%1").arg(p["cost_usd"].toDouble(), 0, 'f', 4)};
+            for (int col = 0; col < cells.size(); ++col)
+                projectTable->setItem(i, col, new QTableWidgetItem(cells[col]));
+        }
+        projectTable->resizeColumnsToContents();
     };
-    connect(refresh, &QPushButton::clicked, &dialog, render);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+    connect(refreshBtn, &QPushButton::clicked, &dialog, render);
+    connect(scopePicker, QOverload<int>::of(&QComboBox::currentIndexChanged), &dialog, render);
+    connect(exportCsvBtn, &QPushButton::clicked, &dialog, [&] {
+        const QString path =
+            QFileDialog::getSaveFileName(&dialog, "导出用量与费用 CSV 报表", "fbwx-usage-cost-report.csv", "CSV (*.csv)");
+        if (path.isEmpty()) return;
+        writeBytes(path, UsageAnalytics::toCsv(currentReport).toUtf8());
+        note->setText("已导出 CSV 报表：" + path);
+    });
+    connect(closeBtn, &QPushButton::clicked, &dialog, &QDialog::reject);
     render();
     dialog.exec();
     return false;

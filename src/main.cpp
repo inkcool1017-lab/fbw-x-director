@@ -39,11 +39,9 @@ class FontRenderingPolicy final : public QObject {
         if (event->type() == QEvent::FontChange || event->type() == QEvent::Polish) {
             if (auto widget = qobject_cast<QWidget *>(object)) {
                 auto font = widget->font();
-                auto strategy = QFont::StyleStrategy(font.styleStrategy() | QFont::PreferAntialias |
-                                                     QFont::NoSubpixelAntialias);
-                if (font.styleStrategy() != strategy || font.hintingPreference() != QFont::PreferNoHinting) {
+                auto strategy = QFont::StyleStrategy(font.styleStrategy() | QFont::PreferAntialias);
+                if (font.styleStrategy() != strategy) {
                     font.setStyleStrategy(strategy);
-                    font.setHintingPreference(QFont::PreferNoHinting);
                     widget->setFont(font);
                 }
             }
@@ -67,13 +65,9 @@ int main(int argc, char **argv) {
     QNetworkProxyFactory::setUseSystemConfiguration(true);
     for (const auto path : {":/fonts/Regular.ttf", ":/fonts/Medium.ttf", ":/fonts/Bold.ttf"})
         QFontDatabase::addApplicationFont(path);
+    QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Han, "Microsoft YaHei UI");
     QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Han, "Resource Han Rounded CN");
-    QFont font("Resource Han Rounded CN");
-    font.setPixelSize(13);
-    font.setWeight(QFont::Normal);
-    font.setStyleStrategy(QFont::StyleStrategy(QFont::PreferAntialias | QFont::NoSubpixelAntialias));
-    font.setHintingPreference(QFont::PreferNoHinting);
-    app.setFont(font);
+    app.setFont(Theme::uiFont(13));
     FontRenderingPolicy fontPolicy;
     app.installEventFilter(&fontPolicy);
     Theme::install(app);

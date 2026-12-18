@@ -40,8 +40,8 @@ class CaptionButton final : public QPushButton {
         painter.setRenderHint(QPainter::Antialiasing);
         if (hovered_ || isDown()) {
             const auto background = kind_ == ControlKind::Close
-                ? QColor(isDown() ? "#933e30" : "#E5484D")
-                : QColor(92, 106, 74, isDown() ? 48 : 25);
+                ? QColor(isDown() ? "#B6353B" : "#E5484D")
+                : QColor(255, 255, 255, isDown() ? 32 : 18);
             painter.fillRect(rect(), background);
         }
         QColor ink("#E8E7E3");

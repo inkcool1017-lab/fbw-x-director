@@ -4,12 +4,12 @@ body { --dsw-specific-sidebar-fill:var(--fbw-rail); --dsh-composer-card-max-widt
 [class*="_headline"]:has(.fbw-home)>[class*="_titleGroup"] { display:none; }
 [class*="_headline"]:has(.fbw-home),[class*="_fishHitbox"]:has(.fbw-home) { display:block;width:100%; }
 .fbw-home { color:var(--fbw-ink);padding:0 8px 16px;white-space:normal;text-align:left; }
-.fbw-wordmark,.fbw-identity {font-family:"Segoe UI",sans-serif;font-weight:650;letter-spacing:-.04em;}
-.fbw-wordmark {display:flex;gap:11px;align-items:center;font-size:22px;}
-.fbw-mark {display:inline-flex;align-items:center;justify-content:center;gap:7%;background:#354638;color:#f5f6e9;border-radius:26%;vertical-align:middle;flex-shrink:0;}
+.fbw-wordmark,.fbw-identity {font-family:"Segoe UI Variable Display","Segoe UI","Microsoft YaHei UI",sans-serif;font-weight:700;letter-spacing:-.02em;}
+.fbw-wordmark {display:flex;gap:11px;align-items:center;font-size:21px;}
+.fbw-mark {display:inline-flex;align-items:center;justify-content:center;gap:7%;background:linear-gradient(135deg,#9b80ff,#6e4ef2);color:#ffffff;border-radius:28%;vertical-align:middle;flex-shrink:0;}
 .fbw-mark i {display:block;width:10%;height:42%;transform:skew(-18deg);background:currentColor;}
 .fbw-mark i:nth-child(2){height:62%;}.fbw-mark i:nth-child(3){height:29%;}
-.fbw-home h1 {font:520 clamp(32px,4vw,54px)/1.2 "Segoe UI","Microsoft YaHei UI",sans-serif;letter-spacing:-.065em;margin:18px 0 20px;}
+.fbw-home h1 {font:700 clamp(30px,3.6vw,48px)/1.22 "Segoe UI Variable Display","Microsoft YaHei UI","Segoe UI",sans-serif;letter-spacing:-.03em;margin:18px 0 20px;}
 .fbw-actions {display:flex;gap:8px;flex-wrap:wrap;}
 .fbw-actions button,.fbw-composer-choice,.fbw-settings,.fbw-picker-action,.fbw-dialog button,.fbw-dialog select,.fbw-dialog input {font:inherit;color:inherit;cursor:pointer;}
 .fbw-actions button,.fbw-composer-choice {border:1px solid var(--fbw-line);border-radius:8px;padding:6px 11px;background:transparent;color:var(--fbw-ink);font-size:13px;line-height:1.5;}
@@ -29,15 +29,15 @@ body { --dsw-specific-sidebar-fill:var(--fbw-rail); --dsh-composer-card-max-widt
 .fbw-models small {white-space:nowrap;}.fbw-dialog .fbw-models button:hover,.fbw-models button[aria-pressed=true]{background:var(--fbw-rail);}
 .fbw-dialog footer {padding-top:12px;}.fbw-options {display:grid;gap:12px;margin-top:20px;}.fbw-options button {text-align:left;}.fbw-options p {margin:0;}
 @media(max-width:600px),(max-height:620px){.fbw-home h1{font-size:30px;margin:8px 0;}.fbw-home{padding:0 0 4px;}.fbw-dialog{padding:16px;}}
-:root[data-fbw-theme=dark] {color-scheme:dark;--fbw-ink:#efefef;--fbw-note:#ababab;--fbw-line:#404040;--fbw-paper:#2c2c2c;--fbw-rail:#1c1c1c;--fbw-accent:#ab87ef;}
+:root[data-fbw-theme=dark] {color-scheme:dark;--fbw-ink:#f2f1ec;--fbw-note:#9fa4b5;--fbw-line:#242938;--fbw-paper:#141720;--fbw-rail:#0f1117;--fbw-accent:#9b80ff;}
 :root[data-fbw-theme=dark] body {
-  --dsw-alias-bg-base:#181818;--dsw-specific-sidebar-fill:#1c1c1c;--dsw-specific-input-major:#343434;
-  --dsw-alias-button-info-fill:#7849d1;--dsw-alias-button-info-hover:#8b60de;
-  --dsw-alias-label-primary:#efefef;--dsw-alias-label-secondary:#c2c2c2;--dsw-alias-label-tertiary:#a4a4a4;
-  --dsw-alias-state-business-primary:#a881e9;--dsw-alias-label-primary-bluish:#dbc8ff;
-  --dsw-alias-bg-layer-2:#2c2c2c;--dsw-alias-border-l2:#404040;
+  --dsw-alias-bg-base:#0a0b0f;--dsw-specific-sidebar-fill:#0f1117;--dsw-specific-input-major:#161a25;
+  --dsw-alias-button-info-fill:#7c5cff;--dsw-alias-button-info-hover:#957aff;
+  --dsw-alias-label-primary:#f2f1ec;--dsw-alias-label-secondary:#b4b8c7;--dsw-alias-label-tertiary:#7c8296;
+  --dsw-alias-state-business-primary:#9b80ff;--dsw-alias-label-primary-bluish:#dfd5ff;
+  --dsw-alias-bg-layer-2:#141720;--dsw-alias-border-l2:#242938;
 }
-:root[data-fbw-theme=dark] .fbw-mark {background:#ededed;color:#252525}
+:root[data-fbw-theme=dark] .fbw-mark {background:linear-gradient(135deg,#9b80ff,#6e4ef2);color:#ffffff}
 .fbw-actions button {border-radius:999px;padding:7px 14px;}
 .fbw-actions button:hover,.fbw-composer-choice:hover,.fbw-settings:hover,.fbw-picker-action:hover {background:color-mix(in srgb,var(--fbw-ink) 9%,transparent);}
 .fbw-options img,.fbw-options video,.fbw-options audio {display:block;max-width:100%;max-height:50vh;margin:0 auto;}

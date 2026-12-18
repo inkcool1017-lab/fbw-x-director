@@ -11,11 +11,24 @@ namespace {
 const QStringList categories = {"剧本", "分镜", "素材", "制作队列"};
 const QList<int> workspaceStages = {1, 3, 2, 5};
 QFont type(int size, int weight = 600, bool mono = false) {
-    QFont font(mono ? "Consolas" : "Resource Han Rounded CN");
+    QFont font;
+    if (mono) {
+        font.setFamilies({"Cascadia Mono", "Consolas", "Courier New"});
+    } else {
+        font.setFamilies({"Segoe UI Variable Text", "Microsoft YaHei UI", "Segoe UI"});
+    }
     font.setPixelSize(size);
     font.setWeight(QFont::Weight(weight));
-    font.setStyleStrategy(QFont::StyleStrategy(QFont::PreferAntialias | QFont::NoSubpixelAntialias));
-    font.setHintingPreference(QFont::PreferNoHinting);
+    font.setStyleStrategy(QFont::PreferAntialias);
+    font.setHintingPreference(QFont::PreferDefaultHinting);
+    return font;
+}
+QFont displayType(int size, int weight = 700) {
+    QFont font;
+    font.setFamilies({"Segoe UI Variable Display", "Bahnschrift", "Microsoft YaHei UI"});
+    font.setPixelSize(size);
+    font.setWeight(QFont::Weight(weight));
+    font.setStyleStrategy(QFont::PreferAntialias);
     return font;
 }
 QString text(const Object &value, const char *key) { return value[key].toString(); }
@@ -61,22 +74,25 @@ Archive::Archive(Store &store, QWidget *parent) : QOpenGLWidget(parent), store_(
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(800, 620);
     setStyleSheet(R"(
-        QWidget#archiveRoot { color:#E8E7E3; font-family:'Resource Han Rounded CN'; }
-        QWidget#archiveRoot QLabel { background:transparent; color:#E8E7E3; }
-        QWidget#archiveRoot QFrame#archiveGlass { background:rgba(20,22,28,236); border:1px solid #2E323D; border-radius:5px; }
-        QWidget#archiveRoot QPushButton { background:transparent; color:#E8E7E3; border:0; border-bottom:2px solid transparent; border-radius:0; font-size:16px; font-weight:700; padding:8px 10px; min-height:26px; }
-        QWidget#archiveRoot QPushButton:hover { background:#241F38; }
-        QWidget#archiveRoot QPushButton:checked { border-bottom-color:#EDECE8; }
+        QWidget#archiveRoot { color:#F5F4F0; font-family:'Segoe UI Variable Text','Microsoft YaHei UI','Segoe UI'; font-weight:500; }
+        QWidget#archiveRoot QLabel { background:transparent; color:#F5F4F0; }
+        QWidget#archiveRoot QFrame#archiveGlass { background:rgba(13,15,22,232); border:1px solid rgba(255,255,255,0.13); border-radius:12px; }
+        QWidget#archiveRoot QPushButton { background:transparent; color:#E8EAF2; border:0; border-bottom:2px solid transparent; border-radius:7px; font-size:13px; font-weight:600; padding:7px 12px; min-height:24px; }
+        QWidget#archiveRoot QPushButton:hover { background:rgba(139,109,255,0.18); color:#FFFFFF; }
+        QWidget#archiveRoot QPushButton:checked { color:#FFFFFF; border-bottom-color:#9B80FF; background:rgba(139,109,255,0.12); }
         QWidget#archiveRoot QPushButton:focus { outline:0; }
-        QWidget#archiveRoot QPushButton#archiveSide, QWidget#archiveRoot QPushButton#archiveAction { background:rgba(24,27,34,236); border:1px solid #2E323D; border-radius:4px; }
-        QWidget#archiveRoot QPushButton#archiveSide { font-size:18px; padding:10px 18px; }
-        QWidget#archiveRoot QFrame#archiveInspector { background:rgba(26,29,37,242); border:1px solid rgba(58,47,99,200); border-radius:5px; }
-        QWidget#archiveRoot QFrame#recordPane { background:#1A1D25; border:1px solid #2A2E38; border-radius:4px; }
-        QWidget#archiveRoot QPlainTextEdit, QWidget#archiveRoot QTextBrowser { background:transparent; color:#E8E7E3; border:0; font-size:17px; padding:14px; }
-        QWidget#archiveRoot QFrame#archiveRecentPanel { background:rgba(15,16,20,226); border:1px solid #2A2E38; border-radius:6px; }
-        QWidget#archiveRoot QLabel#archiveRecentHeader { color:#8C6BFF; font-size:11px; font-weight:700; letter-spacing:1px; background:transparent; }
-        QWidget#archiveRoot QPushButton#archiveRecentCard { background:rgba(26,29,37,236); border:1px solid #2A2E38; border-radius:5px; text-align:left; }
-        QWidget#archiveRoot QPushButton#archiveRecentCard:hover { border-color:#8C6BFF; background:rgba(36,31,56,240); }
+        QWidget#archiveRoot QPushButton#archiveSide, QWidget#archiveRoot QPushButton#archiveAction { background:rgba(15,18,26,232); border:1px solid rgba(255,255,255,0.12); border-radius:10px; color:#EAE9E4; }
+        QWidget#archiveRoot QPushButton#archiveSide:hover, QWidget#archiveRoot QPushButton#archiveAction:hover { background:rgba(28,24,48,240); border-color:rgba(155,128,255,0.45); color:#FFFFFF; }
+        QWidget#archiveRoot QPushButton#archiveActionPrimary { background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #9B80FF,stop:1 #6E4EF2); border:1px solid rgba(200,184,255,0.45); border-radius:10px; color:#FFFFFF; font-size:14px; font-weight:600; padding:8px 16px; }
+        QWidget#archiveRoot QPushButton#archiveActionPrimary:hover { background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #AC94FF,stop:1 #7D60F8); }
+        QWidget#archiveRoot QPushButton#archiveSide { font-size:14px; font-weight:600; padding:9px 16px; }
+        QWidget#archiveRoot QFrame#archiveInspector { background:rgba(15,18,26,238); border:1px solid rgba(155,128,255,0.28); border-radius:14px; }
+        QWidget#archiveRoot QFrame#recordPane { background:#13161F; border:1px solid #242938; border-radius:10px; }
+        QWidget#archiveRoot QPlainTextEdit, QWidget#archiveRoot QTextBrowser { background:transparent; color:#ECEBE6; border:0; font-size:14px; padding:14px; }
+        QWidget#archiveRoot QFrame#archiveRecentPanel { background:rgba(13,15,22,232); border:1px solid rgba(255,255,255,0.10); border-radius:12px; }
+        QWidget#archiveRoot QLabel#archiveRecentHeader { color:#A993FF; font-size:11px; font-weight:700; letter-spacing:1.2px; background:transparent; }
+        QWidget#archiveRoot QPushButton#archiveRecentCard { background:rgba(22,25,36,232); border:1px solid rgba(255,255,255,0.08); border-radius:9px; text-align:left; }
+        QWidget#archiveRoot QPushButton#archiveRecentCard:hover { border-color:rgba(155,128,255,0.55); background:rgba(34,29,58,242); }
         QWidget#archiveRoot QPushButton#archiveRecentCard QLabel { background:transparent; }
     )");
     tools_ = new QFrame(this);
@@ -119,17 +135,17 @@ Archive::Archive(Store &store, QWidget *parent) : QOpenGLWidget(parent), store_(
     inspector_ = new QFrame(this);
     inspector_->setObjectName("archiveInspector");
     auto inspector = new QVBoxLayout(inspector_);
-    inspector->setContentsMargins(30, 22, 30, 18);
+    inspector->setContentsMargins(28, 22, 28, 20);
     inspector->setSpacing(8);
-    overline_ = copy({}, inspector_, 14);
-    overline_->setStyleSheet("color:#8F93A0;font-size:14px;");
+    overline_ = copy({}, inspector_, 12, 600);
+    overline_->setStyleSheet("color:#A993FF;font-size:11px;font-weight:700;letter-spacing:1.2px;");
     inspector->addWidget(overline_);
-    fileNumber_ = copy({}, inspector_, 32, 800);
+    fileNumber_ = copy({}, inspector_, 26, 700);
     fileNumber_->setObjectName("archiveFileNumber");
     inspector->addWidget(fileNumber_);
-    fileMeta_ = copy({}, inspector_);
+    fileMeta_ = copy({}, inspector_, 14, 500);
     fileMeta_->setTextFormat(Qt::RichText);
-    fileMeta_->setStyleSheet("border-top:1px solid #343947;padding-top:10px;padding-right:92px;font-size:17px;");
+    fileMeta_->setStyleSheet("border-top:1px solid rgba(255,255,255,0.11);padding-top:12px;padding-right:92px;font-size:14px;font-weight:500;color:#D6D9E4;");
     fileMeta_->installEventFilter(this);
     inspector_->installEventFilter(this);
     inspector->addWidget(fileMeta_);
@@ -169,9 +185,9 @@ Archive::Archive(Store &store, QWidget *parent) : QOpenGLWidget(parent), store_(
         button->show();
     }
     navigation->addLayout(category);
-    chat_ = makeButton("导演对话", this, [this] { emit stageRequested(0); });
+    chat_ = makeButton("进入导演对话", this, [this] { emit stageRequested(0); });
     progress_ = makeButton("制作进度", this, [this] { emit stageRequested(5); });
-    chat_->setObjectName("archiveAction");
+    chat_->setObjectName("archiveActionPrimary");
     progress_->setObjectName("archiveAction");
     connection_ = copy("导演未连接", this, 12);
     connection_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -817,28 +833,33 @@ void Archive::paintGL() {
     painter.setOpacity(entranceBrand());
     if (detailOpen_)
         painter.fillRect(rect(), QColor(10, 11, 15, 200));
-    int edge = qBound(23, qRound(width() * .032), 64), top = height() <= 760 ? 24 : 32;
-    painter.setPen(QColor("#E8E7E3"));
-    painter.setFont(type(qBound(29, qRound(width() * .033), 49), 900));
-    painter.drawText(QPointF(edge, top + 40), "FBW–X");
-    painter.setFont(type(qBound(15, qRound(width() * .0163), 24), 600));
-    painter.drawText(QPointF(edge, top + 65), "DIRECTOR OS");
-    painter.setPen(QColor("#8F93A0"));
-    painter.setFont(type(11, 600, true));
-    if (!entranceLocked() || entranceStage_ == EntranceStage::Entering) painter.drawText(QPointF(edge, top + 89), text(current_, "title"));
+    int edge = qBound(24, qRound(width() * .032), 64), top = height() <= 760 ? 22 : 30;
+    const auto drawShadowText = [&](const QPointF &pos, const QString &str, const QColor &fg) {
+        painter.setPen(QColor(8, 10, 16, 155));
+        painter.drawText(pos + QPointF(0, 1.5), str);
+        painter.setPen(fg);
+        painter.drawText(pos, str);
+    };
+    painter.setFont(displayType(qBound(28, qRound(width() * .031), 46), 700));
+    drawShadowText(QPointF(edge, top + 38), "FBW–X", QColor("#F6F5F0"));
+    painter.setFont(displayType(qBound(13, qRound(width() * .0135), 19), 600));
+    drawShadowText(QPointF(edge, top + 60), "AGENT OS · DIRECTOR", QColor("#D2C5FF"));
+    painter.setFont(type(12, 500, true));
+    if (!entranceLocked() || entranceStage_ == EntranceStage::Entering)
+        drawShadowText(QPointF(edge, top + 82), text(current_, "title"), QColor("#D5D7E0"));
     if (entranceStage_ == EntranceStage::Login) return;
     if (detailOpen_) return;
     auto items = groups_.value(category_);
     int bottom = height() - (height() <= 760 ? 18 : 24);
-    painter.setFont(type(14));
-    painter.drawText(QPointF(edge, bottom - 58), "档案选择");
-    painter.setPen(QColor("#E8E7E3"));
-    painter.setFont(type(46, 500, true));
-    painter.drawText(QPointF(edge, bottom - 8),
-                     QString("%1").arg(items.isEmpty() ? 0 : selected_[category_] + 1, 2, 10, QChar('0')));
-    painter.setPen(QColor("#8F93A0"));
+    painter.setFont(type(12, 600));
+    drawShadowText(QPointF(edge, bottom - 56), "档案选择", QColor("#A4A8B8"));
+    painter.setFont(displayType(44, 600));
+    drawShadowText(QPointF(edge, bottom - 8),
+                   QString("%1").arg(items.isEmpty() ? 0 : selected_[category_] + 1, 2, 10, QChar('0')),
+                   QColor("#F5F4F0"));
     painter.setFont(type(13, 500, true));
-    painter.drawText(QPointF(edge + 72, bottom - 11), QString("/ %1").arg(items.size(), 2, 10, QChar('0')));
+    drawShadowText(QPointF(edge + 64, bottom - 11), QString("/ %1").arg(items.size(), 2, 10, QChar('0')),
+                   QColor("#9EA3B5"));
 }
 void Archive::moveCamera(int category, int index, bool animate) {
     if (category < 0 || category >= groups_.size()) return;

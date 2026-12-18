@@ -13,6 +13,7 @@
 #include "pack-registry.h"
 #include "production-quality.h"
 #include "team-bundle.h"
+#include "usage-analytics.h"
 #include "local-media-adapter.h"
 #include "local-production-grant.h"
 #include "direction-review.h"
@@ -2788,6 +2789,7 @@ int runSelfTests(const QString &appRoot, const QString &skillRoot, const QString
     appendChecks(PackRegistry::runTests());
     appendChecks(ProductionQuality::runTests());
     appendChecks(TeamBundle::runTests());
+    appendChecks(UsageAnalytics::runTests());
     appendChecks(LocalMedia::runTests());
     appendChecks(protectedGenerationTests(appRoot, skillRoot));
     appendChecks(LocalProductionGrant::tests());
