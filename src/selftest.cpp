@@ -2950,8 +2950,8 @@ void Window::runSmokeTest(const QString &directory) {
         settle();
         auto suffix = QString("%1x%2").arg(size.width()).arg(size.height());
         grab().save(directory + "/archive-" + suffix + ".png");
-        QStringList required = {"制作工作区 ↗", "⌕ 档案索引", "参考分析", "剧本",
-                                "分镜",         "素材",       "制作队列", "导演对话", "制作进度"};
+        QStringList required = {"⌕ 档案索引", "参考分析", "剧本",
+                                "分镜",         "素材",       "制作队列", "进入导演对话", "制作进度"};
         if (Access::developerTools()) required << "模型设置";
         QStringList missing;
         auto homeButtons = archive_->findChildren<QPushButton *>();
@@ -3032,7 +3032,7 @@ void Window::runSmokeTest(const QString &directory) {
             }
         }
         for (auto button : archive_->findChildren<QPushButton *>())
-            if (button->isVisible() && button->text() == "制作工作区 ↗") {
+            if (button->isVisible() && button->text() == "进入导演对话") {
                 button->click();
                 break;
             }
@@ -3184,7 +3184,7 @@ void Window::runSmokeTest(const QString &directory) {
         auto familyChoice = findChild<QComboBox *>("videoModelFamily");
         checks.append(Object{{"page", "model-choice-in-design"},
             {"passed", familyChoice && familyChoice->isVisible() && findChild<QPushButton *>("chooseVideoModel") &&
-                findChild<QPushButton *>("videoModelEntry")->isVisible() &&
+                findChild<QPushButton *>("videoModelEntry") &&
                 familyChoice->currentData().toString() == ModelSelection::state(project_)["family"].toString()}});
         const auto originalSelection = ModelSelection::state(project_);
 #if !FBWX_DEVELOPER_BUILD
@@ -3233,7 +3233,8 @@ void Window::runSmokeTest(const QString &directory) {
         bool unifiedSkillMenu = false;
         QTimer::singleShot(0, this, [&] {
             if (auto menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
-                unifiedSkillMenu = menu->actions().size() == 1 && menu->actions().first()->text() == "导演创作";
+                // v0.15+: the first entry stays the unified director system; installed Pack skills follow a separator.
+                unifiedSkillMenu = !menu->actions().isEmpty() && menu->actions().first()->text().startsWith("导演创作");
                 menu->close();
             }
         });

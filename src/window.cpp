@@ -2746,9 +2746,10 @@ void Window::renderChat() {
         links->addStretch();
         welcome->addLayout(links);
 
-        // One-click starter prompt chips so new users never face a blank screen
-        auto promptRow = new QHBoxLayout;
-        promptRow->setSpacing(8);
+        // One-click starter prompt chips so new users never face a blank screen.
+        // Stacked vertically so long prompts never force horizontal scrolling at narrow widths.
+        auto promptCol = new QVBoxLayout;
+        promptCol->setSpacing(6);
         for (const auto &promptText : QStringList{
                  "帮我拆解一个 15 秒霓虹科幻预告片并生成分镜清单",
                  "为当前主角生成角色四视图与跨镜一致性设定锚点",
@@ -2759,10 +2760,10 @@ void Window::renderChat() {
             });
             chip->setProperty("chip", true);
             chip->setFixedHeight(30);
-            promptRow->addWidget(chip);
+            chip->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+            promptCol->addWidget(chip, 0, Qt::AlignLeft);
         }
-        promptRow->addStretch();
-        welcome->addLayout(promptRow);
+        welcome->addLayout(promptCol);
         welcome->addStretch(2);
         contentLayout_->addWidget(chatWelcome_);
         auto chatView = new DirectorChatView([this] {

@@ -1,404 +1,288 @@
-# FBW-X
+# FBW-X OS
 
 [中文](README.md) | [English](README.en.md)
 
-**本地优先的全能 Agent 操作系统 · Local-first General Agent OS**
+**本地优先的前沿通用多模态 Agent 操作系统 · Local-First Frontier General Agent OS**
 
 <p align="center">
-  <img src="docs/assets/cover.svg" alt="FBW-X" width="820" />
+  <img src="docs/assets/showcase/workflow-dag-complete.png" alt="FBW-X OS v0.25.0 — 2D Visual DAG Workflow & Dual-Layer QC Studio" width="920" />
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3da639" alt="AGPL-3.0" /></a>
-  <img src="https://img.shields.io/badge/Agent-OS-7c5cff" alt="Agent OS" />
+  <img src="https://img.shields.io/badge/version-v0.25.0-7c5cff" alt="v0.25.0" />
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C" alt="C++20" />
-  <img src="https://img.shields.io/badge/Qt-6-41CD52" alt="Qt 6" />
-  <img src="https://img.shields.io/badge/Windows-10%2F11-0078D6" alt="Windows" />
-  <img src="https://img.shields.io/badge/model-BYOK-ff6b9d" alt="BYOK" />
-  <img src="https://img.shields.io/badge/cloud-zero-444" alt="Zero cloud" />
+  <img src="https://img.shields.io/badge/Qt-6.8-41CD52" alt="Qt 6.8" />
+  <img src="https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6" alt="Windows" />
+  <img src="https://img.shields.io/badge/tests-660%20native%20%2B%20121%20UI%20PASS-2fb886" alt="Tests Pass" />
+  <img src="https://img.shields.io/badge/compute-Online%20%2B%20Local%20%2B%20LAN%20GPU-ff6b9d" alt="Hybrid Compute" />
+  <img src="https://img.shields.io/badge/cloud-zero--lock--in-333" alt="Zero Cloud Lock-in" />
 </p>
 
-FBW-X 不是聊天机器人，也不是一个只服务影视的垂直工具。
+FBW-X OS 不是又一个套壳聊天框，也不是单一的云端抽卡工具。
 
-它是一套**本地优先、模型无关、可审计、可扩展**的 Agent 底座。同一个 Agent Core，通过不同行业 Pack，服务影视、设计、工业、金融、办公、研究等专业场景。
-
-**Director 导演台是第一个跑通全链路的旗舰垂直，不是产品边界。**
+它是一套用 **原生 C++20 / Qt 6.8** 构建的**本地优先、三模混合算力、可审计、自进化**的通用多模态 Agent 操作系统——以 **Director（影视/短剧导演工作台）** 为旗舰垂直，同时通过行业 Pack、2D DAG 编排引擎与原生 MCP 工具总线，直接服务 **影视短剧、商业视觉设计、内容研发与企业办公团队** 的真实日常生产环境。
 
 ---
 
-## 一个底座，多个专业工作台
+## 目录
 
-```
-FBW-X Agent Core
-├─ 模型路由      API / 本地 LLM / 私有模型 / 多模型回退
-├─ 工具运行时    文件 / 终端 / 浏览器 / MCP / 行业连接器
-├─ 工作区        项目 / 资产 / 任务 / 版本 / 审批 / 审计
-├─ 技能与流程    skill / SOP / 模板 / 工作流包
-├─ 记忆与恢复    会话 / 回执 / 断点 / 失败重试
-├─ 权限与沙箱    只读 / 写入 / 外部请求 / 设备控制
-└─ 多 Agent      规划 / 分工 / 验收 / 回滚
-
-Vertical Packs
-├─ Director 影视      ✅ 旗舰，已发布 0.14.0
-├─ Design 设计        🚧
-├─ Industrial 工业    📋
-├─ Finance 金融       📋
-├─ Office 办公        📋
-└─ Research 研究      📋
-
-Distribution
-├─ 本地安装 / 私有化
-├─ BYOK / 本地模型
-├─ Pack 市场
-└─ 企业版
-```
+- [真实软件界面与全链路实拍](#真实软件界面与全链路实拍)
+- [真实工作环境：为什么需要 FBW-X OS](#真实工作环境为什么需要-fbw-x-os)
+- [六大核心前沿系统详解](#六大核心前沿系统详解)
+- [系统架构与核心源码映射](#系统架构与核心源码映射)
+- [真实生产环境部署与 60 秒上手](#真实生产环境部署与-60-秒上手)
+- [能力矩阵（按真实代码维护）](#能力矩阵按真实代码维护)
+- [源码构建与原生自动化验收](#源码构建与原生自动化验收)
+- [安全、数据主权与旧版通道](#安全数据主权与旧版通道)
 
 ---
 
-## 为什么现在需要它
+## 真实软件界面与全链路实拍
 
-模型每个月都在换。今天最强的模型，三个月后可能被替代。
+> 以下所有截图均为 **FBW-X OS v0.25.0** 原生 Windows 客户端（1440×940，Obsidian Studio 深色视觉体系）真实运行渲染捕获，无任何概念图或后期修饰。
 
-但专业工作真正依赖的不是“某个模型”，而是：
+### 1. 标志性 3D 档案首页（零登录秒开）
 
-- 项目上下文
-- 资产与版本
-- 工具链
-- 权限与审批
-- 失败恢复
-- 证据链
-- 数据主权
-
-FBW-X 把模型放在可替换的一层，把专业工作留在可积累的一层。
-
----
-
-## Director 旗舰垂直
-
-0.14.0 已发布，是第一个完整跑通“项目 → 资产 → 分镜 → 镜头 → 图片/视频 → 媒体库”的行业 Pack。
-
-- 无登录启动
-- 本地项目、资产、分镜、镜头、任务、媒体库
-- H3 图片直连
-- ComfyUI 工作流
-- Ollama / LM Studio 本地 LLM
-- Wan3 / Seedance / json-media 视频 BYOK
-- 视频提交、轮询、下载、任务恢复
-- 项目删除清理
-- 零云端更新：GitHub + jsDelivr
-
-视频、音频、剪辑、成片导出的完整闭环仍在推进；0.14.0 的重点是把 BYOK 视频任务链接入正式版本。
-
----
-
-## 为什么不是又一个 AI 工具
-
-| 常见方案 | 问题 | FBW-X 的做法 |
-|---|---|---|
-| 云端通用 Agent | 数据在云、按量计费、无行业深度、不能私有化 | 本地优先、BYOK、可离线、行业 Pack |
-| AI 视频工具 | 只会生成，没有项目、资产、分镜、审片体系 | 影视实体建模 + 模型无关生成 |
-| ComfyUI 裸工作流 | 灵活但门槛高，没有导演层和项目管理 | 保留自由度，增加工作区、任务恢复、行业模板 |
-| Agent 框架 | 面向开发者，没有成品 UI 和交付闭环 | Core + Workbench + Pack，直接可用 |
-| 本地 AI 客户端 | 偏聊天，缺专业工具、审计、流程 | 专业工作区 + 工具链 + 证据链 |
-| 企业 Agent 平台 | 云锁定、价格高、创意/媒体弱 | 轻部署、模型自由、媒体与专业工具并重 |
-
----
-
-## 核心差异
-
-### 1. 本地优先，数据主权
-
-- 启动不登录
-- 项目、资产、媒体、任务、历史在本机
-- API key 使用 Windows DPAPI 加密
-- 生成请求直连用户线路，不经过 FBW-X 网关
-- 无遥测
-
-这是金融、工业、政企、医疗场景的准入条件，不只是“隐私功能”。
-
-### 2. 模型无关，不绑定供应商
-
-同一个项目可以切换：
-
-- 云端 API：H3、OpenAI 兼容、Anthropic
-- 本地工作流：ComfyUI
-- 本地 LLM：Ollama、LM Studio、本地 OpenAI 兼容
-- 视频：Wan3、Seedance、json-media
-
-换模型不重建项目、不丢资产、不丢分镜。
-
-### 3. 行业 Pack，不是单点工具
-
-竞品做一个垂直就要重写一个产品。FBW-X 用一套 Agent Core + 多个 Pack：
-
-- Director：影视
-- Design：设计
-- Industrial：工业
-- Finance：金融
-- Office：办公
-
-Pack 只写行业工具、流程、模板、评估集，不重写模型层、工作区、权限、审计、恢复。
-
-### 4. 证据链与可恢复性
-
-每个任务保留：
-
-- 发起人
-- 模型与线路
-- 工具调用
-- 输入输出哈希
-- 审批记录
-- 失败与回滚
-- 原任务编号
-
-通用 Agent 大多只有聊天记录；FBW-X 有可审计的生产记录。
-
-### 5. 媒体与专业工具深度
-
-- ComfyUI workflow
-- 镜头/资产/分镜实体
-- 图片与视频 BYOK
-- 本地媒体库
-- 任务回执与断点恢复
-
-通用 Agent 不做这些；单点视频工具没有工作区、审计和行业扩展。
-
-### 6. 开源 + 零云端
-
-- 客户端开源，AGPL-3.0
-- 更新走 GitHub + jsDelivr
-- 不卖模型额度
-- 不靠云端账号
-- 旧登录版独立冻结保留
-
----
-
-## 能力矩阵
-
-| 能力 | 状态 | 说明 |
-|---|---|---|
-| 无登录本地启动 | ✅ | 本地身份，直接进入工作台 |
-| 项目管理 | ✅ | 新建、切换、删除；媒体/任务/历史清理 |
-| 本地模型线路 | ✅ | Provider Registry、DPAPI、默认线路 |
-| H3 图片直连 | ✅ | `/v8/images/generations` |
-| ComfyUI | ✅ | workflow、提交、轮询、下载、系统状态 |
-| 本地 LLM | ✅ | Ollama / LM Studio / OpenAI 兼容 |
-| 导演运行时 | ✅ | 用户 LLM profile 注入本地 harness |
-| 资产 / 分镜 / 镜头 | ✅ | 结构化实体与项目内引用 |
-| 制作队列 / 媒体库 | ✅ | 任务回执、媒体落库、预览 |
-| 视频 BYOK | ✅ | Wan3 / Seedance / json-media，提交/轮询/下载/恢复 |
-| 项目删除 | ✅ | 数据库与媒体文件同步清理 |
-| 静态更新 | ✅ | GitHub + jsDelivr，分块 SHA-256 |
-| 旧登录版兼容 | ✅ | 0.12.x 独立服务与签名通道 |
-| 通用 Agent Core 抽取 | 📋 | 0.15 主线 |
-| 音频 / 剪辑 / 成片导出 | 🚧 | 0.14.x 推进 |
-| Design / Industrial / Finance Pack | 📋 | 行业 SDK 之后 |
-| 多 Agent / 自动化 | 📋 | 1.0 方向 |
-
-> 这张表按真实实现维护。未完成能力不写成“已支持”。
-
----
-
-## 服务哪些行业
-
-| 行业 | 核心工作 | 需要的底座能力 | 状态 |
-|---|---|---|---|
-| 影视 | 剧本、资产、分镜、镜头、视频、审片 | GPU 工作流、任务恢复、媒体库 | ✅ Director |
-| 设计 | 素材、风格、参考图、版本、批量出图 | 视觉一致性、设计软件连接 | 🚧 Pack |
-| 工业 | 图纸、BOM、设备数据、质检 | 只读沙箱、OT 隔离、审批 | 📋 Pack |
-| 金融 | 报表、研究、风控、合规 | 权限分级、审计、人工复核、数据不出域 | 📋 Pack |
-| 办公 | 文档、表格、邮件、会议 | Office 连接器、模板、权限 | 📋 Pack |
-| 研究 | 文献、数据、实验、报告 | 引用溯源、长上下文、可复现 | 📋 Pack |
-
----
-
-## 架构
+启动即进入原生 OpenGL 3D 紫色柱阵档案台：直接检索剧本、分镜、素材、制作队列与最近工程，顶栏一键直达模型线路、60 秒快速向导、工作流编排台与团队中心。
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="Architecture" width="860" />
+  <img src="docs/assets/showcase/home-3d-archive.png" alt="FBW-X OS v0.25.0 3D Archive Home" width="880" />
 </p>
 
-```
-Qt 6 / C++20 Desktop
-├─ 项目 / 资产 / 分镜 / 镜头 / 队列 / 媒体库
-├─ 本地导演 harness（用户 LLM profile）
-├─ Provider Adapters
-│  ├─ H3 JSON media
-│  ├─ ComfyUI
-│  ├─ OpenAI 兼容图片
-│  ├─ Wan3 / Seedance 视频
-│  ├─ Ollama / LM Studio
-│  └─ 自定义线路
-├─ 本地存储
-│  ├─ SQLite：项目/历史/媒体/任务/画布/设置
-│  ├─ 媒体文件 / 导出
-│  └─ Windows DPAPI 凭据
-└─ 静态分发
-   ├─ 完整安装包 / 精简更新包
-   └─ GitHub + jsDelivr + 分块 SHA-256
-```
+### 2. Obsidian Studio 导演工作台与三模混合算力实时面板
 
-更多：
+左侧按「工作区 / 制作管线 / 专业制作环节 / OS 底座」四层结构组织，右侧实时展示当前工程状态、**在线 / 本机 / 私有服务器三模算力在线数**与队列成果；新手提供一键起步指令，零门槛上手。
 
-- [架构设计](docs/ARCHITECTURE.md)
-- [BYOK 配置](docs/BYOK.md)
-- [构建指南](docs/BUILDING.md)
-- [路线图](docs/ROADMAP.md)
+<p align="center">
+  <img src="docs/assets/showcase/workspace-director.png" alt="FBW-X OS v0.25.0 Director Workspace" width="880" />
+</p>
 
----
+### 3. ✨ AI 一句话编排工作流（Text-to-DAG）与 2D 并发画布
 
-## 适合谁
+在顶部发光指令栏输入一句自然语言——例如：
+> `本机草稿先生成两版A/B对比图，人工审核门禁后合成15秒带配音成片`
 
-- 独立导演 / 编剧 / 分镜师：把 AI 纳入工作流，不把项目交给 SaaS
-- 小型工作室：共用资产与分镜规范，模型可随时换
-- ComfyUI 用户：想要工作流之上的导演层与任务管理
-- 本地模型玩家：Ollama / LM Studio / 本地视频模型优先
-- 设计与工业团队：需要本地、可审计、可接私有工具
-- 金融/政企：数据不出域、审批留痕、模型自由
-- 开源贡献者：扩展 Provider、工作流、技能和行业 Pack
+系统即刻将其编译为 **8 节点双并发分支 2D 可视化 DAG**（`LLM 拆解 → A/B 双路草图并行 → 导演审核门禁 → 视频与配音并行 → FFmpeg 可播放粗剪 → 成品打包`），支持拖拽平移、Ctrl+滚轮缩放、右侧可视化增删改节点，并可一键另存为团队 SOP 模板。
+
+<p align="center">
+  <img src="docs/assets/showcase/workflow-ai-dag.png" alt="FBW-X OS v0.25.0 Text-to-DAG Compiler" width="880" />
+</p>
+
+### 4. 波次真并发执行、双层质检与 👍/👎 偏好自进化闭环
+
+启动后，无依赖分支自动进入**多线程波次真并发（`并发x2`）**；命中人工门禁自动高亮暂停等待导演锁版，批准后继续跑完全链路并输出实时 **硬技术 QC + 视觉语义 QC** 双进度条；在右侧一键点击 **「👍 采纳沉淀 / 👎 标记避坑」**，系统自动沉淀正向风格 DNA 与负向避坑约束并在下次运行中自动注入。
+
+<p align="center">
+  <img src="docs/assets/showcase/workflow-dag-complete.png" alt="FBW-X OS v0.25.0 Concurrent DAG Run & QC HUD" width="880" />
+</p>
+
+### 5. 用量与费用统计中心 + 单项目/单日预算红线熔断
+
+实时汇总 **在线 BYOK 微元回执、本机免费引擎调用、私有 GPU 服务器算力与 SHA-256 缓存节省**；支持配置单项目 / 单日预算红线，超限时**自动强制降级至本机/私有免费算力**或触发人工审批，并可一键导出 UTF-8 BOM CSV 供财务/制片对账。
+
+<p align="center">
+  <img src="docs/assets/showcase/usage-budget-guardrail.png" alt="FBW-X OS v0.25.0 Usage Analytics & Budget Guardrail" width="880" />
+</p>
 
 ---
 
-## 快速开始
+## 真实工作环境：为什么需要 FBW-X OS
 
-从 [Releases](https://github.com/inkcool1017-lab/fbw-x-director/releases) 下载：
+在真实个人创作者、AIGC 工作室与企业内容团队的日常工作流中，通常会遇到四类结构性痛点：
 
-| 包 | 大小 | 用途 |
+| 真实生产痛点 | 传统工具 / 裸脚本的局限 | FBW-X OS v0.25.0 的工程解法 |
 |---|---|---|
-| `FBW-X-Director-0.14.0-Setup.exe` | 约 257 MB | 完整安装 |
-| `FBW-X-Director-0.14.0-Online-Update.exe` | 约 31 MB | 已有 0.13.x/0.14.x 更新 |
-
-当前版本：**0.14.0**。
-
-### 配置 H3
-
-1. 打开导演台 → 档案页或工作区顶栏 **模型线路**
-2. 新增线路，协议 `json-media`
-3. 填写自己的 ZZDH 地址与 API key，模型 `minimax-h3-image`
-4. 保存后在媒体目录选择 `local:<线路ID>`
-
-### 配置 ComfyUI
-
-1. 启动本机 ComfyUI（默认 `http://127.0.0.1:8188`）
-2. 模型线路 → 新增 → 协议 `comfyui`
-3. 粘贴 workflow JSON，填写字段绑定：
-
-```json
-{
-  "prompt": "6.inputs.text",
-  "width": "5.inputs.width",
-  "height": "5.inputs.height",
-  "seed": "3.inputs.seed"
-}
-```
-
-4. 点击 **测试连接**
-5. 保存并生成
-
-### 配置本地 LLM
-
-- Ollama：`ollama serve`，协议 `ollama`，地址 `http://127.0.0.1:11434`
-- LM Studio：协议 `lmstudio`，地址通常是 `http://127.0.0.1:1234`
-- 不需要 API key；本地 harness 优先使用该线路
-- 点击 **测试连接** 读取模型列表
-
-### 配置视频 BYOK
-
-1. 模型线路 → 新增
-2. 输出选 `video`
-3. 协议选：
-   - `wan3`
-   - `seedance`
-   - `json-media`
-4. 填写自己的 base URL、模型、API key
-5. 保存后在镜头任务里选择该视频线路
+| **模型碎片化与高额抽卡费** | 剧本用云端、出图切 ComfyUI、视频换平台、配音再导出，来回拷贝且草稿阶段就烧昂贵在线 API | **三模混合算力底座**：草稿档自动走本机免费 GPU（Ollama/ComfyUI/Tela）或局域网算力机，终稿档与高难度镜头无缝路由在线旗舰 API，超预算自动熔断降级 |
+| **一处微调、整条管线重跑** | 审片发现第 2 秒画面不对，只能整段重新生成、重新对齐音频字幕，浪费时间与算力 | **SHA-256 内容寻址增量缓存 + 时间码反查重渲**：输入 `00:02.0` 与返修意见，自动溯源上游责任节点做手术刀级单点重渲，其余上游零重算 |
+| **坏帧/崩脸靠肉眼人工筛选** | 批量出图/视频混杂纯黑帧、坏图、畸变或服化道漂移，返工率极高 | **双层质检自愈闭环**：真实图像像素分析拦截黑帧/坏图 + 实时 VLM 视觉一致性审片，不达标自动生成 `repair_prompt_hint` 并沿回退链升级算力重试 |
+| **老手经验散落、团队难复制** | 优秀 Prompt、工作流参数、模型路由全靠个人微信/记事本传授，新人上手慢且易泄密 API Key | **偏好自进化 DNA 记忆库 + 零私钥 `.fbwx-team.json` 团队包**：高分节点自动沉淀，一键导入即可 3 分钟对齐全工作室算力拓扑、Pack 与 SOP，严禁导出任何私钥 |
 
 ---
 
-## 源码构建
+## 六大核心前沿系统详解
 
-依赖：
+### 1. 三模混合算力底座 + 局域网 GPU 集群零配置发现
+- **源码**：[`src/local-provider.*`](src/local-provider.h) · [`src/engine-discovery.*`](src/engine-discovery.h) · [`src/local-media-adapter.*`](src/local-media-adapter.h) · [`deploy/fbwx-worker/`](deploy/fbwx-worker/)
+- **统一纳管三种算力拓扑**：
+  - **`online`（在线 BYOK）**：OpenAI 兼容、Anthropic、DeepSeek、H3 / MiniMax、Wan3、Seedance、json-media 及音频 TTS/SFX/BGM 线路。
+  - **`local`（本机免费引擎）**：自动探测本机 NVIDIA GPU 显存（`nvidia-smi`）、内置 `ffmpeg.exe`，以及 Ollama（`:11434`）、LM Studio（`:1234`）、Strata（`:8080`）、ComfyUI（`:8188`）、Tela H3（`:17860`）。
+  - **`remote_server`（工作室私有/局域网 GPU 集群）**：在工作室任意有空闲显卡（如 RTX 4090 / 4070 Ti / A6000）的机器上运行零依赖 Python 代理 [`deploy/fbwx-worker/worker_server.py`](deploy/fbwx-worker/worker_server.py)，通过 **UDP `:18901` 自动发现信标（`FBWX-DISCOVER-V1`）** 即刻被客户端识别并实时上报显存余量与队列深度。
+- **自适应稳定性**：每条线路维护 **EWMA 延迟遥测 + 连续 3 次失败自动熔断 + 防环主备回退链**，一条线路拥堵或超时即自动无感切换备线。
 
-- Windows 10 / 11 x64
-- Visual Studio 2022（MSVC C++20）
-- Qt 6.8（Core / Gui / Widgets / Network / OpenGL / Sql / Multimedia）
-- CMake 3.21+、Ninja
-- ffmpeg / ffprobe（发布包内自带）
+### 2. AI 一句话编排（Text-to-DAG）+ 波次并发与时间码血缘引擎
+- **源码**：[`src/workflow-engine.*`](src/workflow-engine.h) · [`src/workflow-studio.*`](src/workflow-studio.h)
+- **自然语言编译工作流（`compileNaturalLanguageWorkflow`）**：支持在线导演 LLM 编排与 `<2ms` 极速本地语义规则引擎双模式，自动识别 A/B 对比并发分支、本机草稿降级、人工门禁、横竖屏规格、音画粗剪与 MCP 工具调用，直接生成合法无环的 `fbwx-workflow/1` DAG。
+- **波次真并发与协作式取消**：Kahn 拓扑校验后按依赖层级分波次，独立分支通过 `std::async` 多线程并发调度，并支持随时点击「停止」协作取消、断点续跑与人工审核门禁（`human_gate`）。
+- **SHA-256 草稿 / 终稿双档增量缓存**：以节点定义、上游输入哈希与质量档位（`draft` / `final`）计算确定性签名，草稿和终稿独立缓存、互不污染。
+- **时间码反查手术刀级重渲（`patchNodeByTimecode`）**：基于 `timeline_lineage` 血缘图谱，输入成片问题时间码（如 `00:02.0` 或 `1.5s`）与修改要求，自动定位上游镜头/生图节点注入 `[审片返修@Xs]` 并单点重渲，其余上游节点 100% 命中缓存。
+
+### 3. 像素级硬质检 + 实时 VLM 视觉审片 + FFmpeg 真成片装配
+- **源码**：[`src/production-quality.*`](src/production-quality.h)
+- **硬技术 QC（`analyzeImagePixels`）**：直接解码真实图像像素，计算暗像素占比与亮度标准差，精准拦截黑帧、白屏、纯色崩图与损坏文件。
+- **视觉语义 VLM QC（`invokeLiveVlmQc`）**：在线配置视觉多模态模型时，自动将生成图编码为 JPEG 提交审核人脸/手部畸变及角色服装锚点一致性，并输出 `repair_prompt_hint` 触发自愈重试（离线测试环境严格隔离外网）。
+- **FFmpeg 可播放 MP4 粗剪（`assemblePlayableMp4`）**：`edit_assemble` 节点直接调用随包 `tools/ffmpeg.exe` 将分镜图/视频与音轨合成为真实可播放的 `.mp4` 粗剪成片并生成 `timeline_lineage`，工作台右侧一键点击 **「▶ 播放粗剪 MP4」** 即可审片。
+
+### 4. Chosen / Rejected 偏好自进化记忆闭环
+- **源码**：[`src/memory-bank.*`](src/memory-bank.h)
+- **自动沉淀 + 人工双向反馈**：工作流中高分节点（`QC ≥ 0.85`）自动去重沉淀至工作室 **风格 DNA 记忆库（`fbwx-memory/1`）**；导演可在任意节点右侧一键点击 **「👍 采纳沉淀」**（正向 DNA）或 **「👎 标记避坑」**（负向避坑规则）。
+- **自动编译强化**：每次启动工作流前，`compilePromptWithPreferences` 自动将匹配行业 Pack 的正向风格配方与历史避坑规则编译注入简报，实现越用越贴合团队审美标准。
+
+### 5. 原生 JSON-RPC 2.0 MCP 工具总线 & 行业 Pack 沙箱
+- **源码**：[`src/mcp-bridge.*`](src/mcp-bridge.h) · [`src/pack-registry.*`](src/pack-registry.h) · [`src/team-bundle.*`](src/team-bundle.h) · [`src/team-center-dialog.*`](src/team-center-dialog.h)
+- **原生 MCP Client**：无需 Node/外部胶水，原生支持本地 `stdio` 子进程与远程 `http` JSON-RPC 2.0 MCP Server（`initialize` / `tools/list` / `tools/call`），可直接作为 `mcp_tool` 节点编排进 2D DAG 流水线。
+- **行业 Pack 能力沙箱**：内置 **Director（影视短剧）**、**Design（商业视觉）**、**Research & Office（通用调研与办公）** 三套开箱即用 Pack 与 5 套行业 SOP 模板，按 Pack 声明精细管控工具权限边界。
+- **零私钥团队协作**：一键导出 `.fbwx-team.json` 同步算力拓扑、Pack、SOP 与 MCP 配置，自动剥离全部 API Key / Token。
+
+### 6. 预算治理与用量统计中心
+- **源码**：[`src/usage-analytics.*`](src/usage-analytics.h) · [`src/billing.*`](src/billing.h)
+- 实时统计在线微元账单、本机/私有算力占比、高频模型排行与缓存节省估算；配置单项目 / 单日预算红线后，超限自动拒绝昂贵在线 API 并严格过滤降级至非在线（本机 / 私有 GPU）线路。
+
+---
+
+## 系统架构与核心源码映射
+
+```mermaid
+flowchart TB
+    subgraph UI["Obsidian Studio 原生交互层 (C++20 / Qt 6.8)"]
+        Home["3D OpenGL 档案首页<br/>src/archive.*"]
+        WS["导演工作台 & 分镜/资产/剪辑<br/>src/window.* · src/stages.*"]
+        DAGUI["2D 可视化 DAG 编排台 & Text-to-DAG<br/>src/workflow-studio.*"]
+        TeamUI["用量统计 · 预算红线 · 团队/MCP 中心<br/>src/billing.* · src/team-center-dialog.*"]
+    end
+
+    subgraph CORE["FBW-X OS 核心引擎层"]
+        WFE["DAG 波次并发调度 & 时间码血缘引擎<br/>src/workflow-engine.*"]
+        QC["像素级硬质检 + VLM 审片 + FFmpeg 粗剪<br/>src/production-quality.*"]
+        MEM["风格 DNA & Chosen/Rejected 偏好记忆库<br/>src/memory-bank.*"]
+        MCP["原生 JSON-RPC 2.0 MCP 总线 & Pack 沙箱<br/>src/mcp-bridge.* · src/pack-registry.*"]
+        BUD["用量核算 & 预算红线熔断器<br/>src/usage-analytics.*"]
+    end
+
+    subgraph FABRIC["三模混合算力底座 (Hybrid Compute Fabric)"]
+        Router["EWMA 延迟遥测 · 3次熔断 · 主备回退链<br/>src/local-provider.* · src/engine-discovery.*"]
+        Online["在线 BYOK API<br/>OpenAI / Anthropic / DeepSeek / H3 / Wan3 / Seedance"]
+        Local["本机免费 GPU 引擎<br/>Ollama / LM Studio / Strata / ComfyUI / Tela H3 / FFmpeg"]
+        LAN["局域网 GPU 集群 (UDP :18901 零配置发现)<br/>deploy/fbwx-worker/worker_server.py"]
+    end
+
+    UI --> CORE
+    WFE --> QC
+    WFE --> MEM
+    WFE --> MCP
+    WFE --> BUD
+    WFE --> Router
+    Router --> Online
+    Router --> Local
+    Router --> LAN
+```
+
+更多深度设计文档：
+- [架构设计详解（v0.25.0）](docs/ARCHITECTURE.md)
+- [演进路线图（Roadmap）](docs/ROADMAP.md)
+- [BYOK 与三模算力配置指南](docs/BYOK.md)
+- [从源码构建指南](docs/BUILDING.md)
+- [工作室 GPU 集群 Worker 部署说明](deploy/fbwx-worker/README.md)
+
+---
+
+## 真实生产环境部署与 60 秒上手
+
+### 场景 A：单机创作者（Windows 10/11 + 独立 NVIDIA 显卡，如 RTX 4070 Ti / 4090）
+
+1. **零登录启动**：运行 `FBW-X Director.exe`，无账号墙，直接进入 3D 档案首页。
+2. **60 秒快速向导**：点击顶栏 **「快速向导」**，系统自动扫描本机 NVIDIA GPU 显存、`tools/ffmpeg.exe`，以及本机运行的 Ollama / LM Studio / ComfyUI / Tela H3，一键纳管并推荐最佳混合拓扑。
+3. **接入在线高阶线路（可选）**：打开 **「算力与模型线路」**，使用一键预设填入 OpenAI / DeepSeek / Anthropic / H3 / Wan3 / Seedance 密钥（本机 Windows DPAPI 加密，绝不上传）。
+4. **AI 一句话起跑流水线**：进入 **「工作流编排」**，在顶部指令栏输入需求并点击 **「✨ AI 生成 DAG」** → 选择 **「草稿档（优先本机）」** 快速验证分镜 → 门禁锁定后切 **「终稿档」** 一键输出 FFmpeg 可播放 MP4 粗剪与交付包。
+
+### 场景 B：小型影视/设计工作室（1 台主力显卡机 + 多台轻薄本协同）
+
+在装有高性能 NVIDIA GPU（如 RTX 4090）的工作室主机上，执行零依赖启动脚本（仅需 Python 3.10+）：
 
 ```powershell
-cmake -S src -B build -G Ninja `
-  -DCMAKE_BUILD_TYPE=Release `
-  -DCMAKE_PREFIX_PATH="C:/Qt/6.8.0/msvc2022_64"
-
-cmake --build build --config Release
+# 在工作室 GPU 算力机运行（同时启动 HTTP :18900 代理与 UDP :18901 局域网自动发现信标）
+cd deploy/fbwx-worker
+.\start-worker.ps1 -Name "studio-rtx4090-01" -Port 18900 -Token "your-lan-token"
 ```
 
-完整步骤见 [docs/BUILDING.md](docs/BUILDING.md)。
+- 同局域网内任意一台同事电脑打开 FBW-X OS → 点击扫描算力，客户端通过 **UDP `:18901`** 自动发现 `studio-rtx4090-01` 的内网地址、实时 GPU 显存余量与任务队列深度。
+- 主管在 **「生态、记忆与团队」** 导出零私钥 `.fbwx-team.json` 配置包发给团队成员导入，3 分钟统一全员算力拓扑、风格 DNA、行业 Pack 与 SOP 模板。
+
+### 场景 C：接入外部工具（原生 MCP 工具总线）
+
+在 **「生态、记忆与团队 → MCP 工具」** 添加任意标准 MCP Server（`stdio` 本地脚本或 `http` 远程端点），即可在 DAG 编排台中新增 `mcp_tool` 节点，将文件系统、飞书/Notion 归档、资产库查询或自研 Python 管线无缝串入影视/设计生产流。
 
 ---
 
-## 质量与验证
+## 能力矩阵（按真实代码维护）
 
-当前 0.14.0：
+| 核心能力 | 状态 | 真实实现与验证说明 |
+|---|---|---|
+| 无登录本地启动 & 3D 档案首页 | ✅ 已落地 | 零账号本地身份，OpenGL 3D 档案检索与项目清理 |
+| 三模混合算力（在线 + 本机 + 私有服务器） | ✅ 已落地 | EWMA 延迟遥测、3 次失败自动熔断、防环主备回退链 |
+| 局域网 GPU 集群代理 + UDP `:18901` 零配置发现 | ✅ 已落地 | `deploy/fbwx-worker/worker_server.py` + `QUdpSocket` 自动发现 |
+| ✨ AI 一句话编排工作流（Text-to-DAG） | ✅ 已落地 | 在线导演 LLM + `<2ms` 本地语义规则引擎双模式 |
+| 2D 可视化 DAG 画布 & 节点增删改编辑器 | ✅ 已落地 | 双排折返布局、拖拽缩放、可视化改参并另存团队模板 |
+| 波次真并发调度 + 协作取消 + SHA-256 双档缓存 | ✅ 已落地 | `std::async` 独立分支并发、草稿/终稿独立增量缓存 |
+| 像素级黑帧/坏图硬质检 + 实时 VLM 视觉审片 | ✅ 已落地 | `QImage` 像素分析 + OpenAI Vision 审核 + 自愈重试升级 |
+| FFmpeg 可播放 MP4 粗剪 + ⏱ 时间码反查重渲 | ✅ 已落地 | `ffmpeg.exe` 真实合成 MP4 + `timeline_lineage` 单点返修 |
+| 👍/👎 偏好自进化记忆闭环 & 风格 DNA 库 | ✅ 已落地 | 高分节点自动沉淀 + Chosen/Rejected 自动编译注入简报 |
+| 原生 JSON-RPC 2.0 MCP 总线 & 行业 Pack 沙箱 | ✅ 已落地 | `stdio` + `http` 双传输、`mcp_tool` DAG 节点、3 套内置 Pack |
+| 用量与费用统计中心 + 单项目/单日预算红线熔断 | ✅ 已落地 | 微元精确核算、UTF-8 BOM CSV 导出、超限强制降级非在线算力 |
+| 零私钥 `.fbwx-team.json` 团队配置同步 | ✅ 已落地 | 同步拓扑/Pack/SOP，强制剔除全部 API Key / Token |
+| 零云端静态更新 & 旧 0.12.x 登录版独立兼容 | ✅ 已落地 | GitHub + jsDelivr 分块 SHA-256；0.12.x 签名通道独立保留 |
+| 多机集群显存动态分片与云端多人实时协同审片 | 📋 规划中 | v0.30+ 方向，见 [docs/ROADMAP.md](docs/ROADMAP.md) |
 
-- 原生自测：**635 项通过，0 失败**
-- updater 测试：**55 项通过，0 失败**
-- BYOK 视频 mock：提交、轮询、下载、失败、恢复
-- 完整安装包与在线更新包已发布
-- 旧登录版签名通道仍正常
-- 干净安装、卸载、离线启动验收通过
-
----
-
-## 项目状态
-
-- 版本：**0.14.0**
-- 主线：本地优先全能 Agent + Director 旗舰垂直
-- 旧登录版：0.12.x，继续独立服务
-- 下一阶段：0.15 通用 Agent Core、音频/剪辑闭环、行业 Pack
-
-详细计划：[docs/ROADMAP.md](docs/ROADMAP.md)
-
----
-
-## 旧登录版
-
-0.12.x 需要登录，仍在服务：
-
-- 安装包、在线包、服务端、License、云函数、签名私钥全部保留
-- 旧客户端继续走 `/api/desktop/updates/windows-x64` 签名通道
-- 新版走 jsDelivr 静态通道
-- 两条通道独立，互不覆盖
-
-详见 [docs/LEGACY-CHANNEL.md](docs/LEGACY-CHANNEL.md)。
+> 本表严格按当前代码库真实实现维护，未落地功能绝不写成“已支持”。
 
 ---
 
-## 安全与隐私
+## 源码构建与原生自动化验收
 
-- API key 只存本地，Windows DPAPI 加密
-- 不写日志，不进项目包，不进导出包
-- 默认无遥测
-- 生成请求直连用户线路，不经过 FBW-X 网关
-- 更新使用 HTTPS + SHA-256
-- 提交 Issue 不要粘贴 key、token、私有端点
+### 构建环境（真实开发机验证）
 
-安全策略：[SECURITY.md](SECURITY.md)
+- **操作系统**：Windows 10 / 11 x64（实测 NVIDIA GeForce RTX 4070 Ti 12GB）
+- **编译器**：Visual Studio 2022（MSVC C++20）
+- **框架与工具**：Qt 6.8（`Widgets / Sql / Network / Multimedia / MultimediaWidgets / Concurrent / OpenGLWidgets / Svg / Pdf`）、CMake 3.24+、Ninja、Microsoft WebView2 SDK `1.0.2903.40`
+- **媒体引擎**：`ffmpeg.exe`（发布包随附于 `tools/ffmpeg.exe`）
+
+```powershell
+# 1. 初始化 MSVC x64 环境后配置并编译
+cmake -S src -B build -G Ninja `
+  -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_PREFIX_PATH="C:/Qt/6.8.3/msvc2022_64" `
+  -DFBWX_WEBVIEW2_DIR="C:/path/to/webview2-1.0.2903.40"
+
+cmake --build build --target FBWDirector
+```
+
+完整构建步骤见 [docs/BUILDING.md](docs/BUILDING.md)。
+
+### v0.25.0 实测回归结果
+
+每次核心演进均通过本地隔离沙箱与零外网审计运行全量自动化回归：
+
+- **原生功能与引擎自测（`--self-test`）**：**660 / 660 通过（0 失败）**
+  - 覆盖三模算力路由与熔断、波次多线程并发 DAG、SHA-256 草稿/终稿双档缓存、预算红线强制降级、像素级黑帧 QC、FFmpeg 粗剪与时间码反查单点重渲、Text-to-DAG 编译、偏好自进化记忆、真实本地 Python MCP Server（stdio）交互以及 Loopback UDP `:18901` 零配置发现。
+- **原生 QWidget UI 渲染与多分辨率烟雾验收（`--smoke-test`）**：**121 / 121 通过（0 失败）**
+  - 在 `1024×700`、`1440×940`、`1920×1080` 三档窗口尺寸下自动验证无水平溢出、无边框顶栏与窗口按钮零遮挡、AI 一句话编排与 2D DAG 画布渲染、费用统计与预算红线面板及全阶段交互。
+- **离线外网隔离审计**：自测期间 `external_factory_starts = 0`、`blocked_external_attempts = 0`。
 
 ---
 
-## License
+## 安全、数据主权与旧版通道
 
-[AGPL-3.0](LICENSE)。
-
-网络分发修改版时，需要按 AGPL-3.0 提供对应源码。
+- **严格本地优先**：项目库（SQLite WAL）、资产、媒体文件、审片证据链与风格 DNA 全部存于本机。
+- **凭据安全**：所有 API Key 与私有节点 Token 使用 **Windows DPAPI** 加密存储，绝不写入日志、绝不进入工程导出包或 `.fbwx-team.json` 团队包。
+- **直连无中转**：所有模型推理与媒体生成请求直连用户自配线路（在线 API / 本机引擎 / 局域网 Worker），默认无遥测。
+- **旧登录版独立保留**：0.12.x 登录版服务端、License 与签名更新通道继续独立冻结运行，与新版静态通道互不覆盖，详见 [docs/LEGACY-CHANNEL.md](docs/LEGACY-CHANNEL.md)。
 
 ---
 
-## 参与
+## 开源协议与参与贡献
 
-- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
-- 变更记录：[CHANGELOG.md](CHANGELOG.md)
-- 安全策略：[SECURITY.md](SECURITY.md)
-- 文档索引：[docs/](docs/)
-- 发布页：https://github.com/inkcool1017-lab/fbw-x-director/releases
+- **开源协议**：[AGPL-3.0](LICENSE)（网络分发修改版时请遵循 AGPL-3.0 提供对应源码）。
+- **变更记录**：[CHANGELOG.md](CHANGELOG.md)
+- **贡献指南**：[CONTRIBUTING.md](CONTRIBUTING.md)
+- **安全策略**：[SECURITY.md](SECURITY.md)
+- **发布下载**：[GitHub Releases](https://github.com/inkcool1017-lab/fbw-x-director/releases)

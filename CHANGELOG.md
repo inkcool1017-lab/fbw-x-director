@@ -2,6 +2,36 @@
 
 [中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 0.25.0
+
+- **✨ AI 一句话编排工作流（Text-to-DAG）**：新增自然语言工作流编译器（支持在线导演 LLM 与 `<2ms` 本地语义规则引擎双模式），一句话生成含 A/B 并发分支、本机草稿、人工门禁、音画并行与 FFmpeg 粗剪的可执行 2D DAG。
+- **🔍 像素级硬质检 + 实时 VLM 视觉审片**：新增 `analyzeImagePixels`（检测纯黑帧、坏图、低对比度退化）与 `invokeLiveVlmQc`（视觉一致性审查并产出 `repair_prompt_hint` 触发自愈重试，离线测试自动隔离）。
+- **🎬 FFmpeg 可播放 MP4 粗剪 + ⏱ 时间码反查重渲**：`edit_assemble` 调用随包 `ffmpeg.exe` 合成真实可播放 MP4 并写入 `timeline_lineage`；新增 `patchNodeByTimecode` 与工作台「⏱ 时间码返修」对话框，支持按时间码精准定位上游节点单点重渲并保留上游缓存。
+- **👍/👎 偏好自进化记忆闭环**：新增 `MemoryBank::recordPreference` 与 `compilePromptWithPreferences`，在工作台一键「采纳沉淀 / 标记避坑」并自动注入后续工作流简报。
+- **📡 局域网 GPU 集群 UDP 零配置发现**：`deploy/fbwx-worker/worker_server.py` 新增 UDP `:18901` 自动发现信标，`EngineDiscovery::discoverLanWorkers` 自动发现局域网算力机与实时显存/队列深度。
+- **全量回归验收**：原生自测 **660 / 660 通过**，多分辨率 UI 烟雾验收 **121 / 121 通过**。
+
+## 0.20.0
+
+- **波次真并发 DAG 引擎**：支持独立分支 `std::async` 多线程并发调度、协作式取消与实时画布刷新。
+- **预算红线保护（Budget Guardrail）**：支持单项目 / 单日预算上限配置，超限强制过滤降级至非在线（本机/私有）算力或暂停人工审批。
+- **可视化 DAG 节点编辑器**：支持在工作台右侧直接增删改节点参数并另存为自定义团队 SOP 模板。
+- **跨项目风格 DNA 记忆库（`MemoryBank`）**：自动沉淀高分节点（QC ≥ 0.85）配方并支持语义检索与一键插入。
+- **原生 JSON-RPC 2.0 MCP 工具总线（`McpBridge`）**：支持 `stdio` 与 `http` MCP Server 及 `mcp_tool` DAG 节点；升级团队中心为 5 页签可视化看板。
+- **工作室 GPU 集群代理节点**：新增零依赖 Python 服务 `deploy/fbwx-worker/`，支持 `nvidia-smi` 实时显存遥测与多模态推理转发。
+
+## 0.16.0
+
+- 新增 **2D 可视化 DAG 节点连线画布**（长链路双排折返布局、状态着色、缩略图预览与双层 QC 透视 HUD）。
+- 上线 **硬技术 + 视觉语义双层质检自愈闭环**、DAG 全链路真实执行桥接、草稿/终稿双档位独立 SHA-256 缓存。
+- 全面修复无边框顶栏 `WM_NCHITTEST` 点击穿透、窗口按钮防遮挡与弹窗对比度，精简工作区交互与右侧 3 卡片信息栏。
+
+## 0.15.0
+
+- 搭建 FBW-X OS 三模混合算力底座（在线 API / 本机引擎 / 私有服务器）、EWMA 延迟遥测与 3 次失败自动熔断回退链。
+- 新增硬件与本机引擎一键自动探测、60 秒快速向导、行业 Pack 沙箱、音频 BYOK、零私钥 `.fbwx-team.json` 团队配置包。
+- 全面升级 **Obsidian Studio** 字体排版与深色视觉体系，上线 **用量与费用统计中心** 与 UTF-8 BOM CSV 报表导出。
+
 ## 0.14.0
 
 - BYOK 视频：Wan3 / Seedance / json-media，提交、轮询、下载、任务恢复。
