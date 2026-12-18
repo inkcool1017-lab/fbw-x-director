@@ -208,6 +208,8 @@ QList<EndpointSpec> defaultLocalSpecs() {
          "/system_stats", {}},
         {"local-tela-h3", "Tela H3 本机影音引擎", "tela", "tela", "video", "local", "http://127.0.0.1:17860",
          "/", {}},
+        {"local-fbwx-worker", "FBW-X GPU 集群 Worker", "fbwx-worker", "openai-chat", "chat", "local",
+         "http://127.0.0.1:18900", "/api/v1/metrics", {}},
     };
 }
 

@@ -90,10 +90,10 @@ QPushButton[danger="true"] { background: transparent; color: #FF8E98; border-col
 QPushButton[danger="true"]:hover { background: rgba(255,107,120,0.14); border-color: #853E4B; }
 QPushButton[iconOnly="true"] { background: transparent; border: 1px solid transparent; padding: 5px; min-height: 0; border-radius: 8px; }
 QPushButton[iconOnly="true"]:hover { background: #1C202E; border-color: #2E354A; }
-QPushButton[nav="true"] { background: transparent; border: 1px solid transparent; border-radius: 8px; text-align: left;
+QPushButton[nav="true"] { background: transparent; border: 1px solid transparent; border-left: 3px solid transparent; border-radius: 8px; text-align: left;
     padding: 7px 11px; color: #B8BCCB; font-size: 13px; font-weight: 600; }
 QPushButton[nav="true"]:hover { background: rgba(255,255,255,0.06); color: #FFFFFF; }
-QPushButton[nav="true"]:checked { background: rgba(139,109,255,0.16); border: 1px solid rgba(139,109,255,0.38);
+QPushButton[nav="true"]:checked { background: rgba(139,109,255,0.16); border: 1px solid rgba(139,109,255,0.34); border-left: 3px solid #9B80FF;
     color: #FFFFFF; font-weight: 700; }
 
 QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QTimeEdit {

@@ -345,6 +345,43 @@ bool Window::billingDetails(const QString &requiredCurrency) {
     total->setWordWrap(true);
     layout->addWidget(total);
 
+    // ---- Budget Guardrail Strip (Project/Daily cap + Auto-downgrade to free local GPU) ----
+    auto *guardCard = new QFrame(&dialog);
+    guardCard->setObjectName("panel");
+    auto *guardRow = new QHBoxLayout(guardCard);
+    guardRow->setContentsMargins(14, 9, 14, 9);
+    guardRow->setSpacing(10);
+    const auto gCfg = UsageAnalytics::budgetGuardrail(store_);
+    auto *guardCheck = new QCheckBox("启用预算红线保护", guardCard);
+    guardCheck->setObjectName("budgetGuardrailEnabled");
+    guardCheck->setChecked(gCfg["enabled"].toBool(false));
+    auto *projCapSpin = new QDoubleSpinBox(guardCard);
+    projCapSpin->setPrefix("单项目 ¥");
+    projCapSpin->setRange(0.0, 100000.0);
+    projCapSpin->setDecimals(1);
+    projCapSpin->setValue(gCfg["project_cny_cap"].toDouble(20.0));
+    projCapSpin->setFixedHeight(28);
+    auto *dailyCapSpin = new QDoubleSpinBox(guardCard);
+    dailyCapSpin->setPrefix("单日 ¥");
+    dailyCapSpin->setRange(0.0, 500000.0);
+    dailyCapSpin->setDecimals(1);
+    dailyCapSpin->setValue(gCfg["daily_cny_cap"].toDouble(50.0));
+    dailyCapSpin->setFixedHeight(28);
+    auto *guardAction = new QComboBox(guardCard);
+    guardAction->setFixedHeight(28);
+    guardAction->addItem("超限时自动降级本机/私有免费算力", "downgrade_to_local");
+    guardAction->addItem("超限时暂停并转人工审批门禁", "pause_for_approval");
+    guardAction->setCurrentIndex(qMax(0, guardAction->findData(gCfg["action"].toString("downgrade_to_local"))));
+    auto *saveGuardBtn = new QPushButton("保存红线策略", guardCard);
+    saveGuardBtn->setProperty("chip", true);
+    saveGuardBtn->setFixedHeight(28);
+    guardRow->addWidget(guardCheck);
+    guardRow->addWidget(projCapSpin);
+    guardRow->addWidget(dailyCapSpin);
+    guardRow->addWidget(guardAction, 1);
+    guardRow->addWidget(saveGuardBtn);
+    layout->addWidget(guardCard);
+
     // ---- Tabbed Detailed Ledger ----
     auto *tabs = new QTabWidget(&dialog);
     auto *table = new QTableWidget(&dialog);
@@ -554,6 +591,18 @@ bool Window::billingDetails(const QString &requiredCurrency) {
     };
 
     connect(refreshBtn, &QPushButton::clicked, &dialog, render);
+    connect(saveGuardBtn, &QPushButton::clicked, &dialog, [&] {
+        UsageAnalytics::saveBudgetGuardrail(store_, Object{{"enabled", guardCheck->isChecked()},
+                                                           {"project_cny_cap", projCapSpin->value()},
+                                                           {"daily_cny_cap", dailyCapSpin->value()},
+                                                           {"action", guardAction->currentData().toString()}});
+        note->setText(guardCheck->isChecked()
+                          ? QString("预算红线已生效：单项目 ¥%1 / 单日 ¥%2（%3）")
+                                .arg(projCapSpin->value(), 0, 'f', 1)
+                                .arg(dailyCapSpin->value(), 0, 'f', 1)
+                                .arg(guardAction->currentText())
+                          : QStringLiteral("已关闭预算红线限制。"));
+    });
     connect(scopePicker, QOverload<int>::of(&QComboBox::currentIndexChanged), &dialog, render);
     connect(exportCsvBtn, &QPushButton::clicked, &dialog, [&] {
         const QString path =

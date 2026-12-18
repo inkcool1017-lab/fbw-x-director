@@ -1,5 +1,6 @@
 #include "workflow-studio.h"
 
+#include "memory-bank.h"
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
@@ -8,18 +9,22 @@
 #include <QGraphicsPathItem>
 #include <QGraphicsScene>
 #include <QGraphicsView>
+#include <QInputDialog>
 #include <QPainterPath>
+#include <QRegularExpression>
 #include <QWheelEvent>
 #include <cmath>
 
 namespace {
 
 QString nodeStatusBadge(const QString &status) {
+    if (status == "running") return QStringLiteral("◉ 执行中");
     if (status == "cached") return QStringLiteral("⚡ 缓存命中");
     if (status == "passed") return QStringLiteral("● 已通过");
     if (status == "approved") return QStringLiteral("✓ 已批准");
     if (status == "waiting_approval") return QStringLiteral("⏸ 待审批");
     if (status == "needs_review") return QStringLiteral("⚠ 需复核");
+    if (status == "cancelled") return QStringLiteral("■ 已取消");
     if (status == "failed") return QStringLiteral("✕ 失败");
     if (status == "blocked") return QStringLiteral("⊘ 上游阻塞");
     return QStringLiteral("○ 待执行");
@@ -31,6 +36,7 @@ QString nodeTypeTag(const QString &type) {
     if (type == "video_batch" || type == "tela_render") return QStringLiteral("VID");
     if (type == "audio_step") return QStringLiteral("AUD");
     if (type == "human_gate") return QStringLiteral("GATE");
+    if (type == "mcp_tool") return QStringLiteral("MCP");
     if (type == "qc_gate") return QStringLiteral("QC");
     if (type == "edit_assemble") return QStringLiteral("EDIT");
     if (type == "deliver_pack") return QStringLiteral("PACK");
@@ -43,16 +49,19 @@ QColor nodeTypeColor(const QString &type) {
     if (type == "video_batch" || type == "tela_render") return QColor("#FF78B4");
     if (type == "audio_step") return QColor("#4AD8C8");
     if (type == "human_gate") return QColor("#F0B65A");
+    if (type == "mcp_tool") return QColor("#56CCF2");
     if (type == "edit_assemble") return QColor("#63B3FF");
     if (type == "deliver_pack") return QColor("#3AD29F");
     return QColor("#989EB3");
 }
 
 QColor statusAccentColor(const QString &status) {
+    if (status == "running") return QColor("#8B6DFF");
     if (status == "cached") return QColor("#3AD29F");
     if (status == "passed" || status == "approved") return QColor("#4CD99A");
     if (status == "waiting_approval") return QColor("#F0B65A");
-    if (status == "needs_review" || status == "failed" || status == "blocked") return QColor("#FF6B78");
+    if (status == "needs_review" || status == "failed" || status == "blocked" || status == "cancelled")
+        return QColor("#FF6B78");
     return QColor("#384058");
 }
 
@@ -82,7 +91,6 @@ class WorkflowNodeItem final : public QGraphicsItem {
     }
 
     QString nodeId() const { return node_["id"].toString(); }
-
     QRectF boundingRect() const override { return QRectF(-8, -6, kWidth + 16, kHeight + 12); }
 
     void setSelectedVisual(bool selected) {
@@ -98,15 +106,13 @@ class WorkflowNodeItem final : public QGraphicsItem {
         const QColor accent = statusAccentColor(status);
         const QColor typeCol = nodeTypeColor(type);
 
-        // Outer soft glow when selected or waiting approval
-        if (selected_ || status == "waiting_approval") {
-            QColor glow = selected_ ? QColor(139, 109, 255, 62) : QColor(240, 182, 90, 52);
+        if (selected_ || status == "waiting_approval" || status == "running") {
+            QColor glow = (selected_ || status == "running") ? QColor(139, 109, 255, 68) : QColor(240, 182, 90, 52);
             p->setPen(QPen(glow, 5.0));
             p->setBrush(Qt::NoBrush);
             p->drawRoundedRect(QRectF(0, 0, kWidth, kHeight), 12, 12);
         }
 
-        // Main obsidian card surface
         QLinearGradient bg(0, 0, 0, kHeight);
         bg.setColorAt(0.0, hovered_ ? QColor("#1A1E2B") : QColor("#151823"));
         bg.setColorAt(1.0, QColor("#10131C"));
@@ -115,7 +121,6 @@ class WorkflowNodeItem final : public QGraphicsItem {
         p->setBrush(bg);
         p->drawRoundedRect(QRectF(0, 0, kWidth, kHeight), 11, 11);
 
-        // Top 3px semantic accent bar (clipped neatly inside top corners)
         QPainterPath topBar;
         topBar.addRoundedRect(QRectF(1, 1, kWidth - 2, 4.5), 2, 2);
         p->setPen(Qt::NoPen);
@@ -127,7 +132,6 @@ class WorkflowNodeItem final : public QGraphicsItem {
         QFont monoFont("Cascadia Mono");
         monoFont.setFamilies({"Cascadia Mono", "Consolas"});
 
-        // Top Row: Type Tag + Status Badge + Escalated indicator
         const QRectF tagRect(12, 13, 44, 18);
         QColor tagFill = typeCol;
         tagFill.setAlpha(36);
@@ -154,8 +158,15 @@ class WorkflowNodeItem final : public QGraphicsItem {
         p->setPen(status == "pending" ? QColor("#A4A8B8") : accent.lighter(128));
         p->drawText(statusRect, Qt::AlignCenter, badgeText);
 
-        if (state_["escalated"].toBool(false)) {
-            const QRectF escRect(tagRect.right() + 6, 13, 48, 18);
+        if (state_["budget_downgraded"].toBool(false)) {
+            const QRectF bdRect(tagRect.right() + 5, 13, 56, 18);
+            p->setBrush(QColor(58, 210, 159, 44));
+            p->setPen(Qt::NoPen);
+            p->drawRoundedRect(bdRect, 5, 5);
+            p->setPen(QColor("#8FF0CB"));
+            p->drawText(bdRect, Qt::AlignCenter, "🛡 降本");
+        } else if (state_["escalated"].toBool(false)) {
+            const QRectF escRect(tagRect.right() + 5, 13, 48, 18);
             p->setBrush(QColor(139, 109, 255, 50));
             p->setPen(Qt::NoPen);
             p->drawRoundedRect(escRect, 5, 5);
@@ -163,7 +174,6 @@ class WorkflowNodeItem final : public QGraphicsItem {
             p->drawText(escRect, Qt::AlignCenter, "↑ 升级");
         }
 
-        // Middle Row: Title + optional thumbnail
         const qreal textRight = thumb_.isNull() ? (kWidth - 12) : (kWidth - 62);
         uiFont.setPixelSize(13);
         uiFont.setWeight(QFont::Bold);
@@ -173,7 +183,6 @@ class WorkflowNodeItem final : public QGraphicsItem {
         p->drawText(QRectF(12, 38, textRight - 12, 22), Qt::AlignLeft | Qt::AlignVCenter,
                     QFontMetrics(uiFont).elidedText(title, Qt::ElideRight, int(textRight - 12)));
 
-        // Subtitle: Provider & Deployment or pre-run rule summary
         uiFont.setPixelSize(11);
         uiFont.setWeight(QFont::Medium);
         p->setFont(uiFont);
@@ -181,10 +190,14 @@ class WorkflowNodeItem final : public QGraphicsItem {
         QString subLine;
         const QString prov = state_["provider_id"].toString();
         if (!prov.isEmpty()) {
-            const QString mode = state_["execution_mode"].toString() == "local_preview" ? "预演" : deploymentLabel(state_["deployment"].toString());
+            const QString mode = state_["execution_mode"].toString() == "local_preview"
+                                     ? "预演"
+                                     : deploymentLabel(state_["deployment"].toString());
             subLine = QString("%1 · [%2]").arg(prov, mode);
         } else if (type == "human_gate") {
             subLine = "人工定妆与质量锁版门禁";
+        } else if (type == "mcp_tool") {
+            subLine = "MCP 工具: " + node_["params"].toObject()["tool"].toString("auto");
         } else {
             const double minScore = node_["qc"].toObject()["min_score"].toDouble(0.0);
             subLine = minScore > 0.0
@@ -194,7 +207,6 @@ class WorkflowNodeItem final : public QGraphicsItem {
         p->drawText(QRectF(12, 62, textRight - 12, 18), Qt::AlignLeft | Qt::AlignVCenter,
                     QFontMetrics(uiFont).elidedText(subLine, Qt::ElideRight, int(textRight - 12)));
 
-        // Optional right preview thumbnail
         if (!thumb_.isNull()) {
             const QRectF thRect(kWidth - 54, 40, 42, 42);
             QPainterPath clip;
@@ -208,18 +220,16 @@ class WorkflowNodeItem final : public QGraphicsItem {
             p->drawRoundedRect(thRect, 6, 6);
         }
 
-        // Bottom Telemetry Footer
         p->setPen(QPen(QColor("#1F2433"), 1.0));
         p->drawLine(QPointF(12, 87), QPointF(kWidth - 12, 87));
 
         monoFont.setPixelSize(10);
         monoFont.setWeight(QFont::Medium);
         p->setFont(monoFont);
-        if (status != "pending" && status != "waiting_approval") {
+        if (status != "pending" && status != "waiting_approval" && status != "running") {
             const double qc = state_["qc_score"].toDouble(1.0);
             const int ms = int(state_["latency_ms"].toDouble(0.0));
             const double cost = state_["estimated_cost_cny"].toDouble(0.0);
-            // Mini QC bar
             const QRectF barBg(12, 97, 64, 6);
             p->setPen(Qt::NoPen);
             p->setBrush(QColor("#222736"));
@@ -236,11 +246,11 @@ class WorkflowNodeItem final : public QGraphicsItem {
             const int deps = node_["depends_on"].toArray().size();
             p->setPen(QColor("#7D8399"));
             p->drawText(QRectF(12, 91, kWidth - 24, 18), Qt::AlignLeft | Qt::AlignVCenter,
-                        deps > 0 ? QString("上游依赖 %1 项 · SHA-256 缓存").arg(deps)
-                                 : QStringLiteral("入口节点 · SHA-256 缓存"));
+                        status == "running" ? QStringLiteral("正在波次并发调度执行...")
+                                            : (deps > 0 ? QString("上游依赖 %1 项 · SHA-256 缓存").arg(deps)
+                                                        : QStringLiteral("入口节点 · SHA-256 缓存")));
         }
 
-        // Left Input Port & Right Output Port
         p->setPen(QPen(borderCol, 1.4));
         p->setBrush(QColor("#0E1017"));
         if (!node_["depends_on"].toArray().isEmpty()) {
@@ -298,7 +308,6 @@ class WorkflowGraphView final : public QGraphicsView {
         const auto nodesArr = workflow["nodes"].toArray();
         if (nodesArr.isEmpty()) return;
 
-        // Compute Kahn topological depth layers so parallel branches stack vertically in the same column
         QMap<QString, Object> byId;
         QStringList order;
         for (const auto &v : nodesArr) {
@@ -330,7 +339,6 @@ class WorkflowGraphView final : public QGraphicsView {
         constexpr qreal rowStepY = WorkflowNodeItem::kHeight + 34.0;
         constexpr qreal bandGapY = 66.0;
 
-        // Smart 2-band layout for long pipelines (>= 5 depth columns) so every card renders >2x larger & legible
         const int numCols = maxDepth + 1;
         const int colsPerBand = (numCols >= 5) ? ((numCols + 1) / 2) : numCols;
         const int numBands = (numCols + colsPerBand - 1) / colsPerBand;
@@ -345,9 +353,7 @@ class WorkflowGraphView final : public QGraphicsView {
                 maxRowsInBand = qMax(maxRowsInBand, int(columns[c].size()));
             }
             bandHeight[b] = maxRowsInBand * WorkflowNodeItem::kHeight + qMax(0, maxRowsInBand - 1) * 34.0;
-            if (b > 0) {
-                bandTopY[b] = bandTopY[b - 1] + bandHeight[b - 1] + bandGapY;
-            }
+            if (b > 0) bandTopY[b] = bandTopY[b - 1] + bandHeight[b - 1] + bandGapY;
         }
 
         QMap<QString, QPointF> positions;
@@ -382,7 +388,6 @@ class WorkflowGraphView final : public QGraphicsView {
             }
         }
 
-        // Draw smooth Bezier edges + clean cross-band corridor routing + directional arrowheads
         for (const auto &nid : order) {
             const auto n = byId[nid];
             const QPointF dst(positions[nid].x(), positions[nid].y() + WorkflowNodeItem::kHeight * 0.5);
@@ -396,7 +401,6 @@ class WorkflowGraphView final : public QGraphicsView {
                     const qreal dx = qMax(36.0, std::abs(dst.x() - src.x()) * 0.48);
                     path.cubicTo(QPointF(src.x() + dx, src.y()), QPointF(dst.x() - dx, dst.y()), dst);
                 } else {
-                    // Route cleanly through the horizontal corridor between bands without crossing cards
                     const int sb = nodeBand[depId];
                     const qreal corridorY = bandTopY[sb] + bandHeight[sb] + bandGapY * 0.5;
                     const qreal outX = src.x() + 28.0;
@@ -437,7 +441,6 @@ class WorkflowGraphView final : public QGraphicsView {
         if (!scene_ || scene_->sceneRect().isEmpty()) return;
         resetTransform();
         fitInView(scene_->sceneRect(), Qt::KeepAspectRatio);
-        // Clamp zoom so small 4-node graphs never look cartoonishly oversized
         const qreal currentScale = transform().m11();
         if (currentScale > 1.05) {
             resetTransform();
@@ -485,6 +488,7 @@ class WorkflowGraphView final : public QGraphicsView {
 
 WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     : QWidget(parent), store_(store) {
+    MemoryBank::ensureSeeds(store_);
     setStyleSheet(R"(
         QWidget#workflowStudio { background:#0A0B0F; color:#F5F4F0; }
         QWidget#workflowStudioBar { background:#0F1117; border-bottom:1px solid #1E2230; }
@@ -501,7 +505,7 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     headerBar->setFixedHeight(56);
     auto *bar = new QHBoxLayout(headerBar);
     bar->setContentsMargins(18, 10, 156, 10);
-    bar->setSpacing(10);
+    bar->setSpacing(8);
 
     auto *back = new QPushButton("← 返回导演台", headerBar);
     back->setObjectName("workflowBackBtn");
@@ -511,25 +515,29 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
 
     auto *title = new QLabel("FBW-X 工作流编排台", headerBar);
     title->setStyleSheet("font-family:'Segoe UI Variable Display','Microsoft YaHei UI';font-size:15px;font-weight:700;color:#FFFFFF;");
-    auto *badge = new QLabel("2D DAG 画布 · 双层质检自愈 · 增量缓存", headerBar);
+    auto *badge = new QLabel("v0.20 · 并发 DAG · 预算熔断 · MCP", headerBar);
     badge->setStyleSheet("color:#C4B5FF;font-size:11px;font-weight:600;background:rgba(139,109,255,0.16);border:1px solid rgba(139,109,255,0.34);border-radius:6px;padding:3px 9px;");
 
-    auto *importBtn = new QPushButton("导入工作流 JSON", headerBar);
+    auto *saveTplBtn = new QPushButton("另存为模板", headerBar);
+    saveTplBtn->setObjectName("workflowSaveTemplateBtn");
+    saveTplBtn->setProperty("chip", true);
+    saveTplBtn->setFixedHeight(32);
+
+    auto *importBtn = new QPushButton("导入 JSON", headerBar);
     importBtn->setObjectName("workflowImportBtn");
     importBtn->setProperty("chip", true);
     importBtn->setFixedHeight(32);
-    importBtn->setCursor(Qt::PointingHandCursor);
 
-    auto *exportBtn = new QPushButton("导出当前模板", headerBar);
+    auto *exportBtn = new QPushButton("导出模板", headerBar);
     exportBtn->setObjectName("workflowExportBtn");
     exportBtn->setProperty("chip", true);
     exportBtn->setFixedHeight(32);
-    exportBtn->setCursor(Qt::PointingHandCursor);
 
     bar->addWidget(back);
     bar->addWidget(title);
     bar->addWidget(badge);
     bar->addStretch();
+    bar->addWidget(saveTplBtn);
     bar->addWidget(importBtn);
     bar->addWidget(exportBtn);
     root->addWidget(headerBar);
@@ -545,7 +553,7 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     // ---- Left: Template Catalog Card ----
     auto *leftPanel = new QFrame(splitter);
     leftPanel->setObjectName("panel");
-    leftPanel->setMinimumWidth(280);
+    leftPanel->setMinimumWidth(270);
     auto *leftLayout = new QVBoxLayout(leftPanel);
     leftLayout->setContentsMargins(14, 14, 14, 14);
     leftLayout->setSpacing(10);
@@ -565,6 +573,21 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     templateDesc_->setStyleSheet("background:#11141D;border:1px solid #222736;padding:10px 12px;border-radius:8px;color:#CFCBF5;font-size:12px;");
     leftLayout->addWidget(templateDesc_);
 
+    // Node graph authoring buttons right below template description
+    auto *authorRow = new QHBoxLayout;
+    authorRow->setSpacing(6);
+    auto *addNodeBtn = new QPushButton("＋ 新增节点", leftPanel);
+    addNodeBtn->setObjectName("workflowAddNodeBtn");
+    addNodeBtn->setProperty("chip", true);
+    addNodeBtn->setFixedHeight(30);
+    auto *delNodeBtn = new QPushButton("删除选中", leftPanel);
+    delNodeBtn->setObjectName("workflowDeleteNodeBtn");
+    delNodeBtn->setProperty("danger", true);
+    delNodeBtn->setFixedHeight(30);
+    authorRow->addWidget(addNodeBtn, 1);
+    authorRow->addWidget(delNodeBtn, 1);
+    leftLayout->addLayout(authorRow);
+
     // ---- Center: Run Controls + Interactive 2D DAG Canvas Card ----
     auto *centerPanel = new QFrame(splitter);
     centerPanel->setObjectName("panel");
@@ -573,17 +596,23 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     centerLayout->setSpacing(9);
 
     auto *briefRow = new QHBoxLayout;
-    briefRow->setSpacing(8);
+    briefRow->setSpacing(6);
     auto *briefHeading = new QLabel("任务输入与 DAG 调度画布", centerPanel);
     briefHeading->setObjectName("sectionTitle");
     briefRow->addWidget(briefHeading);
     briefRow->addStretch();
 
+    auto *dnaBtn = new QPushButton("✨ 插入风格 DNA", centerPanel);
+    dnaBtn->setObjectName("workflowInsertDnaBtn");
+    dnaBtn->setProperty("chip", true);
+    dnaBtn->setFixedHeight(30);
+    briefRow->addWidget(dnaBtn);
+
     tierPicker_ = new QComboBox(centerPanel);
     tierPicker_->setObjectName("workflowTierPicker");
     tierPicker_->setFixedHeight(30);
     tierPicker_->addItem("终稿档（全质量）", "final");
-    tierPicker_->addItem("草稿档（优先本机免费）", "draft");
+    tierPicker_->addItem("草稿档（优先本机）", "draft");
     briefRow->addWidget(tierPicker_);
 
     topologyPicker_ = new QComboBox(centerPanel);
@@ -596,8 +625,8 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     centerLayout->addLayout(briefRow);
 
     briefInput_ = new QPlainTextEdit(centerPanel);
-    briefInput_->setPlaceholderText("输入本次创作或批量任务需求（例如：雨夜霓虹科幻预告片 / 旗舰耳机主图套图 / 行业趋势研报）");
-    briefInput_->setMaximumHeight(64);
+    briefInput_->setPlaceholderText("输入本次创作或批量任务需求（或点击右上角「✨ 插入风格 DNA」一键复用工作室高分视觉配方）");
+    briefInput_->setMaximumHeight(60);
     centerLayout->addWidget(briefInput_);
 
     auto *actionRow = new QHBoxLayout;
@@ -607,10 +636,14 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     runBtn_->setProperty("primary", true);
     runBtn_->setFixedHeight(32);
     runBtn_->setCursor(Qt::PointingHandCursor);
+    stopBtn_ = new QPushButton("停止运行", centerPanel);
+    stopBtn_->setProperty("danger", true);
+    stopBtn_->setFixedHeight(32);
+    stopBtn_->hide();
     approveBtn_ = new QPushButton("批准审核门禁", centerPanel);
     approveBtn_->setFixedHeight(32);
     approveBtn_->setCursor(Qt::PointingHandCursor);
-    rerunBtn_ = new QPushButton("单点重跑（跳过缓存）", centerPanel);
+    rerunBtn_ = new QPushButton("单点重跑", centerPanel);
     rerunBtn_->setFixedHeight(32);
     rerunBtn_->setCursor(Qt::PointingHandCursor);
 
@@ -632,6 +665,7 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     fitGraphBtn_->setFixedHeight(30);
 
     actionRow->addWidget(runBtn_);
+    actionRow->addWidget(stopBtn_);
     actionRow->addWidget(approveBtn_);
     actionRow->addWidget(rerunBtn_);
     actionRow->addStretch();
@@ -640,7 +674,7 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     actionRow->addWidget(fitGraphBtn_);
     centerLayout->addLayout(actionRow);
 
-    runMetrics_ = new QLabel("选择左侧 SOP 模板并点击「一键启动工作流」，可拖拽/滚轮缩放 2D 节点图。", centerPanel);
+    runMetrics_ = new QLabel("选择左侧 SOP 模板并点击「一键启动工作流」，可拖拽平移 / Ctrl+滚轮缩放 / 右侧编辑任意节点。", centerPanel);
     runMetrics_->setStyleSheet("color:#B7A4FF;font-size:12px;font-weight:600;padding:1px 2px;");
     centerLayout->addWidget(runMetrics_);
 
@@ -652,47 +686,45 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     dagStack_->setCurrentWidget(graphView_);
     centerLayout->addWidget(dagStack_, 1);
 
-    // ---- Right: Dual-Layer QC & Execution Inspector Card ----
+    // ---- Right: Tabbed Inspector (Overview & QC | Visual Node Editor | Raw JSON) ----
     auto *rightPanel = new QFrame(splitter);
     rightPanel->setObjectName("panel");
-    rightPanel->setMinimumWidth(300);
+    rightPanel->setMinimumWidth(310);
     auto *rightLayout = new QVBoxLayout(rightPanel);
     rightLayout->setContentsMargins(14, 14, 14, 14);
-    rightLayout->setSpacing(10);
+    rightLayout->setSpacing(8);
 
-    auto *rightHeading = new QLabel("节点质检与执行透视", rightPanel);
-    rightHeading->setObjectName("sectionTitle");
-    rightLayout->addWidget(rightHeading);
+    inspectorTabs_ = new QTabWidget(rightPanel);
+    inspectorTabs_->setObjectName("workflowInspectorTabs");
 
-    // Summary HUD card inside inspector
-    auto *hudCard = new QFrame(rightPanel);
-    hudCard->setStyleSheet("QFrame { background:#10131C; border:1px solid #222736; border-radius:9px; }");
-    auto *hud = new QVBoxLayout(hudCard);
-    hud->setContentsMargins(12, 10, 12, 10);
-    hud->setSpacing(6);
+    // Tab 1: Overview & Dual-Layer QC HUD
+    auto *overviewTab = new QWidget(inspectorTabs_);
+    auto *ovLayout = new QVBoxLayout(overviewTab);
+    ovLayout->setContentsMargins(6, 8, 6, 6);
+    ovLayout->setSpacing(8);
 
-    inspTitle_ = new QLabel("选择画布中的任意节点", hudCard);
-    inspTitle_->setStyleSheet("border:0;background:transparent;color:#FFFFFF;font-size:13px;font-weight:700;");
+    inspTitle_ = new QLabel("选择画布中的任意节点", overviewTab);
+    inspTitle_->setStyleSheet("color:#FFFFFF;font-size:14px;font-weight:700;");
     inspTitle_->setWordWrap(true);
-    inspBadges_ = new QLabel("待执行 · 双层质检就绪", hudCard);
-    inspBadges_->setStyleSheet("border:0;background:transparent;color:#9EA4B8;font-size:11px;font-weight:600;");
+    inspBadges_ = new QLabel("待执行 · 双层质检就绪", overviewTab);
+    inspBadges_->setStyleSheet("color:#9EA4B8;font-size:11px;font-weight:600;");
     inspBadges_->setWordWrap(true);
 
     auto *qcGrid = new QGridLayout;
     qcGrid->setHorizontalSpacing(8);
-    qcGrid->setVerticalSpacing(5);
-    auto *hardLbl = new QLabel("硬技术 QC", hudCard);
-    hardLbl->setStyleSheet("border:0;background:transparent;color:#8B91A6;font-size:11px;font-weight:600;");
-    hardQcBar_ = new QProgressBar(hudCard);
+    qcGrid->setVerticalSpacing(6);
+    auto *hardLbl = new QLabel("硬技术 QC", overviewTab);
+    hardLbl->setStyleSheet("color:#8B91A6;font-size:11px;font-weight:600;");
+    hardQcBar_ = new QProgressBar(overviewTab);
     hardQcBar_->setRange(0, 100);
     hardQcBar_->setValue(100);
     hardQcBar_->setFormat("%p%");
     hardQcBar_->setFixedHeight(16);
     hardQcBar_->setStyleSheet("QProgressBar { background:#1C202B; border-radius:4px; color:#FFFFFF; font-size:10px; font-weight:700; text-align:center; }"
                               "QProgressBar::chunk { background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #2FB886,stop:1 #4CD99A); border-radius:4px; }");
-    auto *semLbl = new QLabel("视觉语义 QC", hudCard);
-    semLbl->setStyleSheet("border:0;background:transparent;color:#8B91A6;font-size:11px;font-weight:600;");
-    semQcBar_ = new QProgressBar(hudCard);
+    auto *semLbl = new QLabel("视觉语义 QC", overviewTab);
+    semLbl->setStyleSheet("color:#8B91A6;font-size:11px;font-weight:600;");
+    semQcBar_ = new QProgressBar(overviewTab);
     semQcBar_->setRange(0, 100);
     semQcBar_->setValue(100);
     semQcBar_->setFormat("%p%");
@@ -704,50 +736,108 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     qcGrid->addWidget(semLbl, 1, 0);
     qcGrid->addWidget(semQcBar_, 1, 1);
 
-    inspRouteMeta_ = new QLabel("算力拓扑：自动混合路由", hudCard);
-    inspRouteMeta_->setStyleSheet("border:0;background:transparent;font-family:'Cascadia Mono','Microsoft YaHei UI';color:#AEB4C7;font-size:11px;");
+    inspRouteMeta_ = new QLabel("算力拓扑：自动混合路由", overviewTab);
+    inspRouteMeta_->setStyleSheet("font-family:'Cascadia Mono','Microsoft YaHei UI';color:#AEB4C7;font-size:11px;");
     inspRouteMeta_->setWordWrap(true);
 
-    inspPreview_ = new QLabel(hudCard);
+    inspPreview_ = new QLabel(overviewTab);
     inspPreview_->setAlignment(Qt::AlignCenter);
     inspPreview_->setStyleSheet("border:1px solid #222736;border-radius:6px;background:#0B0D14;");
     inspPreview_->setMaximumHeight(120);
     inspPreview_->hide();
 
-    openOutputBtn_ = new QPushButton("打开产物目录", hudCard);
+    openOutputBtn_ = new QPushButton("打开产物目录", overviewTab);
     openOutputBtn_->setProperty("chip", true);
     openOutputBtn_->setFixedHeight(28);
     openOutputBtn_->hide();
 
-    hud->addWidget(inspTitle_);
-    hud->addWidget(inspBadges_);
-    hud->addLayout(qcGrid);
-    hud->addWidget(inspRouteMeta_);
-    hud->addWidget(inspPreview_);
-    hud->addWidget(openOutputBtn_);
-    rightLayout->addWidget(hudCard);
-
-    nodeInspector_ = new QPlainTextEdit(rightPanel);
+    nodeInspector_ = new QPlainTextEdit(overviewTab);
     nodeInspector_->setReadOnly(true);
     nodeInspector_->setStyleSheet(
         "QPlainTextEdit { background:#0E1118; border:1px solid #222736; border-radius:8px; padding:10px;"
         "font-family:'Cascadia Mono','Consolas','Microsoft YaHei UI'; font-size:12px; color:#DCDCE6; }");
-    rightLayout->addWidget(nodeInspector_, 1);
+
+    ovLayout->addWidget(inspTitle_);
+    ovLayout->addWidget(inspBadges_);
+    ovLayout->addLayout(qcGrid);
+    ovLayout->addWidget(inspRouteMeta_);
+    ovLayout->addWidget(inspPreview_);
+    ovLayout->addWidget(openOutputBtn_);
+    ovLayout->addWidget(nodeInspector_, 1);
+    inspectorTabs_->addTab(overviewTab, "质检与透视");
+
+    // Tab 2: Visual DAG Node Editor
+    auto *editorTab = new QWidget(inspectorTabs_);
+    auto *edLayout = new QVBoxLayout(editorTab);
+    edLayout->setContentsMargins(6, 8, 6, 6);
+    edLayout->setSpacing(8);
+
+    auto *edForm = new QFormLayout;
+    edForm->setSpacing(7);
+    editTitle_ = new QLineEdit(editorTab);
+    editTitle_->setObjectName("workflowEditTitle");
+    editType_ = new QComboBox(editorTab);
+    editType_->addItems({"llm_step", "image_batch", "video_batch", "audio_step", "human_gate", "mcp_tool", "edit_assemble", "deliver_pack"});
+    editDeploy_ = new QComboBox(editorTab);
+    editDeploy_->addItem("继承全局拓扑", "");
+    editDeploy_->addItem("在线模型 API (online)", "online");
+    editDeploy_->addItem("本机免费引擎 (local)", "local");
+    editDeploy_->addItem("私有 GPU 服务器 (remote_server)", "remote_server");
+    editMinQc_ = new QDoubleSpinBox(editorTab);
+    editMinQc_->setRange(0.0, 1.0);
+    editMinQc_->setSingleStep(0.05);
+    editMinQc_->setValue(0.75);
+    editCache_ = new QCheckBox("启用 SHA-256 增量缓存", editorTab);
+    editCache_->setChecked(true);
+    editDeps_ = new QLineEdit(editorTab);
+    editDeps_->setPlaceholderText("逗号分隔上游节点 ID，例如 script_breakdown");
+    editPrompt_ = new QPlainTextEdit(editorTab);
+    editPrompt_->setPlaceholderText("节点提示词（支持 {{inputs.brief}} 与 {{nodes.上游ID.text}} 变量插值）");
+    editPrompt_->setMinimumHeight(110);
+
+    edForm->addRow("节点标题", editTitle_);
+    edForm->addRow("节点类型", editType_);
+    edForm->addRow("算力拓扑", editDeploy_);
+    edForm->addRow("质检门槛", editMinQc_);
+    edForm->addRow("上游依赖", editDeps_);
+    edForm->addRow("", editCache_);
+    edLayout->addLayout(edForm);
+    edLayout->addWidget(new QLabel("节点 Prompt / 门禁说明", editorTab));
+    edLayout->addWidget(editPrompt_, 1);
+
+    auto *applyNodeBtn = new QPushButton("应用节点修改并刷新画布", editorTab);
+    applyNodeBtn->setObjectName("workflowApplyNodeBtn");
+    applyNodeBtn->setProperty("primary", true);
+    applyNodeBtn->setFixedHeight(32);
+    edLayout->addWidget(applyNodeBtn);
+    inspectorTabs_->addTab(editorTab, "编辑节点");
+
+    rightLayout->addWidget(inspectorTabs_, 1);
 
     splitter->setStretchFactor(0, 2);
     splitter->setStretchFactor(1, 4);
     splitter->setStretchFactor(2, 2);
-    splitter->setSizes({300, 720, 380});
+    splitter->setSizes({290, 720, 390});
     bodyLayout->addWidget(splitter, 1);
     root->addWidget(bodyWrap, 1);
 
     connect(back, &QPushButton::clicked, this, &WorkflowStudio::backRequested);
     connect(templateList_, &QListWidget::currentRowChanged, this, [this](int) { loadSelectedTemplate(); });
     connect(runBtn_, &QPushButton::clicked, this, &WorkflowStudio::startSelectedWorkflow);
+    connect(stopBtn_, &QPushButton::clicked, this, [this] {
+        if (cancelFlag_) cancelFlag_->store(true);
+        runMetrics_->setText("正在停止当前波次任务...");
+    });
     connect(approveBtn_, &QPushButton::clicked, this, &WorkflowStudio::approveSelectedNode);
     connect(rerunBtn_, &QPushButton::clicked, this, &WorkflowStudio::rerunSelectedNode);
     connect(exportBtn, &QPushButton::clicked, this, &WorkflowStudio::exportSelectedTemplate);
     connect(importBtn, &QPushButton::clicked, this, &WorkflowStudio::importTemplate);
+    connect(saveTplBtn, &QPushButton::clicked, this, &WorkflowStudio::saveAsCustomTemplate);
+    connect(addNodeBtn, &QPushButton::clicked, this, &WorkflowStudio::addNewNode);
+    connect(delNodeBtn, &QPushButton::clicked, this, &WorkflowStudio::deleteSelectedNode);
+    connect(applyNodeBtn, &QPushButton::clicked, this, &WorkflowStudio::applyNodeEdits);
+    connect(dnaBtn, &QPushButton::clicked, this, &WorkflowStudio::insertStyleDna);
+
     connect(graphModeBtn_, &QPushButton::clicked, this, [this] {
         graphModeBtn_->setChecked(true);
         listModeBtn_->setChecked(false);
@@ -781,8 +871,15 @@ void WorkflowStudio::setProjectId(const QString &projectId) {
     const auto runs = WorkflowEngine::listRuns(store_, projectId_);
     if (!runs.isEmpty()) {
         activeRun_ = runs.first().toObject();
+        editableWorkflow_ = activeRun_["workflow"].toObject();
         renderActiveRun();
     }
+}
+
+void WorkflowStudio::setRunningState(bool running) {
+    isRunning_ = running;
+    runBtn_->setEnabled(!running);
+    stopBtn_->setVisible(running);
 }
 
 void WorkflowStudio::reloadTemplates(const QString &selectId) {
@@ -807,7 +904,6 @@ void WorkflowStudio::rebuildDagVisuals(const Object &workflow, const Object &nod
         selectedNodeId_ = nodes.first().toObject()["id"].toString();
     }
 
-    // Update list view
     nodeList_->blockSignals(true);
     nodeList_->clear();
     int selRow = 0;
@@ -835,14 +931,12 @@ void WorkflowStudio::rebuildDagVisuals(const Object &workflow, const Object &nod
     if (nodeList_->count() > 0) nodeList_->setCurrentRow(selRow);
     nodeList_->blockSignals(false);
 
-    // Highlight approve button in amber when a human_gate is paused
     approveBtn_->setStyleSheet(
         hasWaitingGate
             ? "QPushButton { background:rgba(240,182,90,0.22); border:1px solid #F0B65A; color:#FFE0A3; font-weight:700; }"
               "QPushButton:hover { background:rgba(240,182,90,0.34); }"
             : QString());
 
-    // Render 2D visual DAG graph
     graphView_->renderDag(workflow, nodeStates, nodeOutputs, selectedNodeId_,
                           [this](const QString &nid) { selectNode(nid, true); });
     selectNode(selectedNodeId_, false);
@@ -863,10 +957,7 @@ void WorkflowStudio::selectNode(const QString &nodeId, bool syncList) {
         nodeList_->blockSignals(false);
     }
 
-    const int tplRow = templateList_->currentRow();
-    const auto wf = !activeRun_.isEmpty()
-                        ? activeRun_["workflow"].toObject()
-                        : (tplRow >= 0 && tplRow < templates_.size() ? templates_[tplRow].toObject() : Object{});
+    const auto wf = !editableWorkflow_.isEmpty() ? editableWorkflow_ : activeRun_["workflow"].toObject();
     Object nodeSpec;
     for (const auto &entry : wf["nodes"].toArray()) {
         if (entry.toObject()["id"].toString() == nodeId) {
@@ -875,10 +966,23 @@ void WorkflowStudio::selectNode(const QString &nodeId, bool syncList) {
         }
     }
 
-    const auto runStateVal = activeRun_["node_states"].toObject().value(nodeId);
-    const auto runOutVal = activeRun_["node_outputs"].toObject().value(nodeId);
-    const auto st = runStateVal.toObject();
-    const auto out = runOutVal.toObject();
+    // Populate Visual Node Editor fields
+    editTitle_->setText(nodeSpec["title"].toString(nodeId));
+    const int typeIdx = editType_->findText(nodeSpec["type"].toString("llm_step"));
+    editType_->setCurrentIndex(qMax(0, typeIdx));
+    editDeploy_->setCurrentIndex(qMax(0, editDeploy_->findData(nodeSpec["deployment"].toString())));
+    editMinQc_->setValue(nodeSpec["qc"].toObject()["min_score"].toDouble(0.75));
+    editCache_->setChecked(nodeSpec.contains("cache") ? nodeSpec["cache"].toBool(true) : true);
+    QStringList depIds;
+    for (const auto &d : nodeSpec["depends_on"].toArray()) depIds.append(d.toString());
+    editDeps_->setText(depIds.join(", "));
+    const QString nodePrompt = nodeSpec["type"].toString() == "human_gate"
+                                   ? nodeSpec["prompt"].toString()
+                                   : nodeSpec["params"].toObject()["prompt"].toString();
+    editPrompt_->setPlainText(nodePrompt);
+
+    const auto st = activeRun_["node_states"].toObject().value(nodeId).toObject();
+    const auto out = activeRun_["node_outputs"].toObject().value(nodeId).toObject();
     const QString status = st["status"].toString("pending");
 
     inspTitle_->setText(nodeSpec["title"].toString(nodeId));
@@ -887,7 +991,8 @@ void WorkflowStudio::selectNode(const QString &nodeId, bool syncList) {
     QString badgeLine = QString("%1 · 类型 %2 · 档位 %3")
                             .arg(nodeStatusBadge(status), nodeTypeTag(nodeSpec["type"].toString()),
                                  tier == "draft" ? "草稿" : "终稿");
-    if (st["escalated"].toBool(false)) badgeLine += " · ↑ 已自动升级算力";
+    if (st["budget_downgraded"].toBool(false)) badgeLine += " · 🛡 预算已降级本机";
+    else if (st["escalated"].toBool(false)) badgeLine += " · ↑ 已自动升级算力";
     if (mode == "local_preview") badgeLine += " · 本地预演";
     else if (mode == "live") badgeLine += " · 实机调用";
     inspBadges_->setText(badgeLine);
@@ -899,7 +1004,7 @@ void WorkflowStudio::selectNode(const QString &nodeId, bool syncList) {
     semQcBar_->setValue(qBound(0, semPct, 100));
 
     if (st.isEmpty()) {
-        inspRouteMeta_->setText("尚未执行 · 点击「一键启动工作流」后产出实时质检与回退链");
+        inspRouteMeta_->setText("尚未执行 · 可在「编辑节点」页签调整提示词、依赖与质检门槛");
     } else {
         inspRouteMeta_->setText(QString("线路: %1 [%2] · 尝试 %3 次 · 耗时 %4ms · 估费 ¥%5")
                                     .arg(st["provider_id"].toString("builtin-local"),
@@ -909,7 +1014,6 @@ void WorkflowStudio::selectNode(const QString &nodeId, bool syncList) {
                                     .arg(st["estimated_cost_cny"].toDouble(), 0, 'f', 2));
     }
 
-    // Preview image & output folder button
     activeArtifactPath_ = out["delivery_dir"].toString(out["file_path"].toString(out["manifest_path"].toString(out["srt_path"].toString())));
     openOutputBtn_->setVisible(!activeArtifactPath_.isEmpty() && QFileInfo::exists(activeArtifactPath_));
     const QString imgPath = out["file_path"].toString();
@@ -939,10 +1043,152 @@ void WorkflowStudio::selectNode(const QString &nodeId, bool syncList) {
     }
 }
 
+void WorkflowStudio::applyNodeEdits() {
+    if (editableWorkflow_.isEmpty() || selectedNodeId_.isEmpty()) return;
+    Array nodes = editableWorkflow_["nodes"].toArray();
+    bool updated = false;
+    for (int i = 0; i < nodes.size(); ++i) {
+        auto n = nodes[i].toObject();
+        if (n["id"].toString() != selectedNodeId_) continue;
+        n["title"] = editTitle_->text().trimmed().isEmpty() ? selectedNodeId_ : editTitle_->text().trimmed();
+        const QString newType = editType_->currentText();
+        n["type"] = newType;
+        const QString depChoice = editDeploy_->currentData().toString();
+        if (depChoice.isEmpty()) n.remove("deployment");
+        else n["deployment"] = depChoice;
+        n["cache"] = editCache_->isChecked();
+
+        Array deps;
+        for (const auto &d : editDeps_->text().split(QRegularExpression("[,，\\s]+"), Qt::SkipEmptyParts)) {
+            if (d != selectedNodeId_) deps.append(d);
+        }
+        if (deps.isEmpty()) n.remove("depends_on");
+        else n["depends_on"] = deps;
+
+        auto qc = n["qc"].toObject();
+        qc["min_score"] = editMinQc_->value();
+        n["qc"] = qc;
+
+        if (newType == "human_gate") {
+            n["prompt"] = editPrompt_->toPlainText().trimmed();
+        } else {
+            auto params = n["params"].toObject();
+            params["prompt"] = editPrompt_->toPlainText().trimmed();
+            n["params"] = params;
+        }
+        nodes[i] = n;
+        updated = true;
+        break;
+    }
+    if (!updated) return;
+
+    Object candidate = editableWorkflow_;
+    candidate["nodes"] = nodes;
+    try {
+        WorkflowEngine::validateAndOrder(candidate);
+        editableWorkflow_ = candidate;
+        activeRun_ = {};
+        runMetrics_->setText("节点修改已应用并校验通过（DAG 无环）· 点击「另存为模板」可持久化");
+        rebuildDagVisuals(editableWorkflow_, {}, {});
+    } catch (const std::exception &e) {
+        runMetrics_->setText("DAG 校验未通过：" + QString::fromUtf8(e.what()));
+    }
+}
+
+void WorkflowStudio::addNewNode() {
+    if (editableWorkflow_.isEmpty()) return;
+    Array nodes = editableWorkflow_["nodes"].toArray();
+    const QString newId = QString("custom_node_%1").arg(nodes.size() + 1);
+    Object newNode{{"id", newId},
+                   {"title", QString("%1. 新增自定义节点").arg(nodes.size() + 1)},
+                   {"type", "llm_step"},
+                   {"params", Object{{"prompt", "基于上游输出进一步加工：{{inputs.brief}}"}}},
+                   {"qc", Object{{"min_score", 0.75}, {"max_attempts", 2}}}};
+    if (!selectedNodeId_.isEmpty()) {
+        newNode["depends_on"] = Array{selectedNodeId_};
+    }
+    nodes.append(newNode);
+    editableWorkflow_["nodes"] = nodes;
+    activeRun_ = {};
+    selectedNodeId_ = newId;
+    runMetrics_->setText("已添加新节点 " + newId + "，可在右侧「编辑节点」页签自定义参数");
+    rebuildDagVisuals(editableWorkflow_, {}, {});
+    inspectorTabs_->setCurrentIndex(1);
+}
+
+void WorkflowStudio::deleteSelectedNode() {
+    if (editableWorkflow_.isEmpty() || selectedNodeId_.isEmpty()) return;
+    Array nodes = editableWorkflow_["nodes"].toArray();
+    if (nodes.size() <= 1) {
+        runMetrics_->setText("工作流至少需要保留 1 个节点");
+        return;
+    }
+    Array next;
+    for (const auto &v : nodes) {
+        auto n = v.toObject();
+        if (n["id"].toString() == selectedNodeId_) continue;
+        Array cleanedDeps;
+        for (const auto &d : n["depends_on"].toArray()) {
+            if (d.toString() != selectedNodeId_) cleanedDeps.append(d);
+        }
+        if (cleanedDeps.isEmpty()) n.remove("depends_on");
+        else n["depends_on"] = cleanedDeps;
+        next.append(n);
+    }
+    editableWorkflow_["nodes"] = next;
+    activeRun_ = {};
+    selectedNodeId_.clear();
+    runMetrics_->setText("已删除节点并自动清理关联边");
+    rebuildDagVisuals(editableWorkflow_, {}, {});
+}
+
+void WorkflowStudio::saveAsCustomTemplate() {
+    if (editableWorkflow_.isEmpty()) return;
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, "保存为自定义工作流模板", "模板名称：", QLineEdit::Normal,
+                                               editableWorkflow_["name"].toString() + " (自定义)", &ok);
+    if (!ok || name.trimmed().isEmpty()) return;
+    Object copy = editableWorkflow_;
+    copy["id"] = uid("sop-custom");
+    copy["name"] = name.trimmed();
+    try {
+        WorkflowEngine::saveTemplate(store_, copy);
+        reloadTemplates(copy["id"].toString());
+        runMetrics_->setText("已保存自定义 SOP 模板：" + copy["name"].toString());
+    } catch (const std::exception &e) {
+        runMetrics_->setText("保存模板失败：" + QString::fromUtf8(e.what()));
+    }
+}
+
+void WorkflowStudio::insertStyleDna() {
+    MemoryBank::ensureSeeds(store_);
+    const auto items = MemoryBank::search(store_, {}, {}, 12);
+    if (items.isEmpty()) return;
+    QMenu menu(this);
+    QMap<QAction *, Object> map;
+    for (const auto &v : items) {
+        const auto obj = v.toObject();
+        auto *act = menu.addAction(QString("[%1 · QC %2] %3")
+                                       .arg(obj["category"].toString("dna"))
+                                       .arg(obj["qc_score"].toDouble(0.9), 0, 'f', 2)
+                                       .arg(obj["title"].toString()));
+        map.insert(act, obj);
+    }
+    auto *chosen = menu.exec(QCursor::pos());
+    if (!chosen || !map.contains(chosen)) return;
+    const auto dna = map.value(chosen);
+    MemoryBank::markUsed(store_, dna["id"].toString());
+    const QString snippet = QString("[风格DNA:%1] %2").arg(dna["title"].toString(), dna["prompt"].toString());
+    const QString cur = briefInput_->toPlainText().trimmed();
+    briefInput_->setPlainText(cur.isEmpty() ? snippet : (cur + "\n" + snippet));
+    runMetrics_->setText("已注入工作室风格 DNA：" + dna["title"].toString());
+}
+
 void WorkflowStudio::loadSelectedTemplate() {
     const int row = templateList_->currentRow();
     if (row < 0 || row >= templates_.size()) return;
     const auto wf = templates_[row].toObject();
+    editableWorkflow_ = wf;
     templateDesc_->setText(wf["description"].toString());
     int gateCount = 0;
     for (const auto &n : wf["nodes"].toArray()) {
@@ -956,9 +1202,9 @@ void WorkflowStudio::loadSelectedTemplate() {
     if (activeRun_.isEmpty() || activeRun_["workflow_id"] != wf["id"]) {
         activeRun_ = {};
         selectedNodeId_.clear();
-        runMetrics_->setText(QString("模板就绪 · 共 %1 个 DAG 节点 · 拖拽可平移，Ctrl+滚轮缩放")
+        runMetrics_->setText(QString("模板就绪 · 共 %1 个 DAG 节点 · 支持拖拽缩放与右侧直接编辑节点")
                                  .arg(wf["nodes"].toArray().size()));
-        rebuildDagVisuals(wf, {}, {});
+        rebuildDagVisuals(editableWorkflow_, {}, {});
     }
 }
 
@@ -969,15 +1215,16 @@ void WorkflowStudio::renderActiveRun() {
     const auto outputs = activeRun_["node_outputs"].toObject();
     const auto metrics = activeRun_["metrics"].toObject();
     const QString tierLabel = activeRun_["quality_tier"].toString() == "draft" ? "草稿档" : "终稿档";
-    runMetrics_->setText(QString("运行 %1 [%2] · 状态：%3 · 通过 %4/%5 · ⚡ 缓存命中 %6 · ⏸ 待审批 %7 · 需复核 %8")
-                             .arg(activeRun_["id"].toString().left(10), tierLabel, activeRun_["status"].toString())
+    const int maxPar = metrics["max_parallel_wave"].toInt(1);
+    runMetrics_->setText(QString("运行 %1 [%2 · 并发x%3] · 状态：%4 · 通过 %5/%6 · ⚡ 缓存 %7 · ⏸ 待批 %8")
+                             .arg(activeRun_["id"].toString().left(10), tierLabel)
+                             .arg(maxPar)
+                             .arg(activeRun_["status"].toString())
                              .arg(metrics["passed_nodes"].toInt())
                              .arg(metrics["total_nodes"].toInt())
                              .arg(metrics["cache_hits"].toInt())
-                             .arg(metrics["waiting_nodes"].toInt())
-                             .arg(metrics["failed_nodes"].toInt()));
+                             .arg(metrics["waiting_nodes"].toInt()));
 
-    // Auto-select waiting human_gate if present for one-click approval
     for (const auto &entry : wf["nodes"].toArray()) {
         const QString nid = entry.toObject()["id"].toString();
         if (states[nid].toObject()["status"].toString() == "waiting_approval") {
@@ -989,28 +1236,34 @@ void WorkflowStudio::renderActiveRun() {
 }
 
 void WorkflowStudio::startSelectedWorkflow() {
-    const int row = templateList_->currentRow();
-    if (row < 0 || row >= templates_.size()) return;
-    const auto wf = templates_[row].toObject();
+    if (editableWorkflow_.isEmpty() || isRunning_) return;
     const QString brief = briefInput_->toPlainText().trimmed().isEmpty()
                               ? QStringLiteral("雨夜霓虹天台科幻预告片 · 15秒高一致性成片示例")
                               : briefInput_->toPlainText().trimmed();
+    cancelFlag_ = std::make_shared<std::atomic_bool>(false);
+    setRunningState(true);
     try {
-        activeRun_ = WorkflowEngine::startRun(store_, projectId_.isEmpty() ? QStringLiteral("default") : projectId_, wf,
-                                              Object{{"brief", brief}}, topologyPicker_->currentData().toString(), {}, {},
-                                              tierPicker_->currentData().toString());
+        activeRun_ = WorkflowEngine::startRun(
+            store_, projectId_.isEmpty() ? QStringLiteral("default") : projectId_, editableWorkflow_,
+            Object{{"brief", brief}}, topologyPicker_->currentData().toString(), {}, {},
+            tierPicker_->currentData().toString(), cancelFlag_, [this](const Object &liveRun) {
+                activeRun_ = liveRun;
+                rebuildDagVisuals(liveRun["workflow"].toObject(), liveRun["node_states"].toObject(),
+                                  liveRun["node_outputs"].toObject());
+                QApplication::processEvents();
+            });
         renderActiveRun();
     } catch (const std::exception &e) {
         runMetrics_->setText("启动失败：" + QString::fromUtf8(e.what()));
     }
+    setRunningState(false);
 }
 
 void WorkflowStudio::approveSelectedNode() {
-    if (activeRun_.isEmpty()) return;
+    if (activeRun_.isEmpty() || isRunning_) return;
     QString nid = selectedNodeId_;
     const auto states = activeRun_["node_states"].toObject();
     if (states[nid].toObject()["status"].toString() != "waiting_approval") {
-        // Auto-find any waiting human_gate for effortless one-click approval
         for (auto it = states.begin(); it != states.end(); ++it) {
             if (it.value().toObject()["status"].toString() == "waiting_approval") {
                 nid = it.key();
@@ -1019,31 +1272,50 @@ void WorkflowStudio::approveSelectedNode() {
         }
     }
     if (nid.isEmpty()) return;
+    cancelFlag_ = std::make_shared<std::atomic_bool>(false);
+    setRunningState(true);
     try {
-        activeRun_ = WorkflowEngine::approveGate(store_, activeRun_["id"].toString(), nid, "工作台人工确认通过");
+        activeRun_ = WorkflowEngine::approveGate(
+            store_, activeRun_["id"].toString(), nid, "工作台人工确认通过", {}, {}, cancelFlag_,
+            [this](const Object &liveRun) {
+                activeRun_ = liveRun;
+                rebuildDagVisuals(liveRun["workflow"].toObject(), liveRun["node_states"].toObject(),
+                                  liveRun["node_outputs"].toObject());
+                QApplication::processEvents();
+            });
         renderActiveRun();
     } catch (const std::exception &e) {
         runMetrics_->setText("审批提示：" + QString::fromUtf8(e.what()));
     }
+    setRunningState(false);
 }
 
 void WorkflowStudio::rerunSelectedNode() {
-    if (activeRun_.isEmpty() || selectedNodeId_.isEmpty()) return;
+    if (activeRun_.isEmpty() || selectedNodeId_.isEmpty() || isRunning_) return;
+    cancelFlag_ = std::make_shared<std::atomic_bool>(false);
+    setRunningState(true);
     try {
-        activeRun_ = WorkflowEngine::rerunNode(store_, activeRun_["id"].toString(), selectedNodeId_, true);
+        activeRun_ = WorkflowEngine::rerunNode(
+            store_, activeRun_["id"].toString(), selectedNodeId_, true, {}, {}, cancelFlag_,
+            [this](const Object &liveRun) {
+                activeRun_ = liveRun;
+                rebuildDagVisuals(liveRun["workflow"].toObject(), liveRun["node_states"].toObject(),
+                                  liveRun["node_outputs"].toObject());
+                QApplication::processEvents();
+            });
         renderActiveRun();
     } catch (const std::exception &e) {
         runMetrics_->setText("单点重跑失败：" + QString::fromUtf8(e.what()));
     }
+    setRunningState(false);
 }
 
 void WorkflowStudio::exportSelectedTemplate() {
-    const int row = templateList_->currentRow();
-    if (row < 0 || row >= templates_.size()) return;
-    const auto wf = templates_[row].toObject();
-    const QString path = QFileDialog::getSaveFileName(this, "导出工作流模板", wf["id"].toString() + ".json", "JSON (*.json)");
+    if (editableWorkflow_.isEmpty()) return;
+    const QString path =
+        QFileDialog::getSaveFileName(this, "导出工作流模板", editableWorkflow_["id"].toString() + ".json", "JSON (*.json)");
     if (path.isEmpty()) return;
-    writeBytes(path, json(wf, true));
+    writeBytes(path, json(editableWorkflow_, true));
     runMetrics_->setText("已导出工作流模板：" + path);
 }
 

@@ -2,7 +2,10 @@
 
 #include "access.h"
 #include "local-media-adapter.h"
+#include "mcp-bridge.h"
+#include "memory-bank.h"
 #include "production-quality.h"
+#include "usage-analytics.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -11,6 +14,7 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QUuid>
+#include <future>
 
 namespace WorkflowEngine {
 namespace {
@@ -207,6 +211,38 @@ NodeExecution defaultNodeExecutor(Store &store, const QString &projectId, const 
                             {"issues", QJsonArray::fromStringList(verdict.issues)},
                             {"critique", verdict.critique}};
         if (!verdict.passed) res.error = verdict.critique;
+        res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+        return res;
+    }
+
+    if (type == "mcp_tool") {
+        const QString serverId = resolvedInput["server_id"].toString(node["server_id"].toString());
+        const QString toolName = resolvedInput["tool"].toString(node["tool"].toString());
+        const Object args = resolvedInput["arguments"].isObject() ? resolvedInput["arguments"].toObject() : resolvedInput;
+        if (!serverId.isEmpty() && !toolName.isEmpty() && !McpBridge::listServers(store).isEmpty()) {
+            try {
+                const auto mcpRes = McpBridge::callTool(store, serverId, toolName, args, node["pack"].toString());
+                res.ok = !mcpRes["is_error"].toBool(false);
+                res.output = Object{{"text", QString::fromUtf8(json(mcpRes["content"], false))},
+                                    {"mcp", mcpRes},
+                                    {"server_id", serverId},
+                                    {"tool", toolName},
+                                    {"execution_mode", "live"}};
+                if (!res.ok) res.error = "MCP 工具返回错误";
+                res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+                return res;
+            } catch (const std::exception &e) {
+                res.ok = false;
+                res.error = QString::fromUtf8(e.what());
+                res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+                return res;
+            }
+        }
+        res.ok = true;
+        res.output = Object{{"text", QString("[MCP预演] 节点「%1」就绪，可在「团队与生态 -> MCP 工具总线」绑定真实服务").arg(node["title"].toString())},
+                            {"server_id", serverId},
+                            {"tool", toolName},
+                            {"execution_mode", "local_preview"}};
         res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
         return res;
     }
@@ -460,8 +496,172 @@ void saveRun(Store &store, const Object &run) {
     store.setSetting(runPrefix + run["id"].toString(), run);
 }
 
+struct WaveNodeTask {
+    QString nodeId;
+    Object node;
+    Object state;
+    Object resolvedInput;
+    QString nodeDigest;
+    QList<LocalProviders::Provider> chain;
+    Object qcSpec;
+    bool budgetDowngraded = false;
+    QString budgetNote;
+};
+
+struct WaveNodeOutcome {
+    QString nodeId;
+    Object state;
+    Object output;
+    QString nodeDigest;
+    bool succeeded = false;
+    bool allowCacheWrite = false;
+    QString chosenProviderId;
+    QString chosenDeployment;
+    double lastScore = 0.0;
+    Object lastBreakdown;
+    QList<Object> telemetryEvents; // {provider_id, ok, latency_ms, error}
+};
+
+WaveNodeOutcome runPreparedNode(Store *mainStore, const QString &projectId, const QString &qualityTier,
+                                const WaveNodeTask &task, const NodeExecutor &executor, const QcEvaluator &qcEval,
+                                const CancelFlag &cancel) {
+    WaveNodeOutcome out;
+    out.nodeId = task.nodeId;
+    out.state = task.state;
+    out.nodeDigest = task.nodeDigest;
+    out.allowCacheWrite = task.node["cache"].toBool(true);
+
+    const int maxAttempts = qBound(1, task.qcSpec["max_attempts"].toInt(qMax(1, int(task.chain.size()))), 6);
+    const bool escalateOnFail =
+        task.qcSpec.contains("escalate_on_fail") ? task.qcSpec["escalate_on_fail"].toBool(true) : true;
+
+    QString qcFeedback;
+    QString lastError;
+    Array attemptLogs;
+    double chosenPriceCny = 0.0;
+    double totalLatency = 0.0;
+
+    for (int attempt = 1; attempt <= maxAttempts; ++attempt) {
+        if (cancel && cancel->load()) {
+            lastError = "用户已取消工作流运行";
+            break;
+        }
+        const int providerIdx = escalateOnFail ? qMin(attempt - 1, int(task.chain.size()) - 1) : 0;
+        const auto &provider = task.chain[providerIdx];
+        out.chosenProviderId = provider.id;
+        out.chosenDeployment = provider.deployment;
+        chosenPriceCny = provider.deployment == "online" ? (double(provider.priceMicros) / 1000000.0) : 0.0;
+
+        NodeExecution execResult;
+        try {
+            if (executor) {
+                execResult = executor(task.node, task.resolvedInput, provider, qcFeedback, attempt);
+            } else if (mainStore) {
+                execResult = defaultNodeExecutor(*mainStore, projectId, task.node, task.resolvedInput, provider,
+                                                 qcFeedback, attempt, qualityTier);
+            } else {
+                // Pure parallel fallback when running without mainStore pointer
+                execResult.ok = true;
+                execResult.providerId = provider.id;
+                execResult.deployment = provider.deployment;
+                execResult.output = Object{{"text", QString("[%1·并发预演] %2").arg(task.node["type"].toString(), task.node["title"].toString())},
+                                           {"execution_mode", "local_preview"}};
+            }
+        } catch (const std::exception &e) {
+            execResult.ok = false;
+            execResult.error = QString::fromUtf8(e.what());
+        }
+        totalLatency += execResult.latencyMs;
+
+        if (!execResult.ok) {
+            lastError = execResult.error.isEmpty() ? QStringLiteral("节点执行失败") : execResult.error;
+            if (provider.id != "builtin-local") {
+                out.telemetryEvents.append(Object{{"provider_id", provider.id},
+                                                  {"ok", false},
+                                                  {"latency_ms", execResult.latencyMs},
+                                                  {"error", lastError}});
+            }
+            attemptLogs.append(Object{{"attempt", attempt},
+                                      {"provider_id", provider.id},
+                                      {"deployment", provider.deployment},
+                                      {"ok", false},
+                                      {"error", lastError},
+                                      {"latency_ms", execResult.latencyMs}});
+            qcFeedback = "上次执行异常：" + lastError;
+            continue;
+        }
+
+        const QcVerdict verdict =
+            qcEval ? qcEval(task.node, execResult.output, task.qcSpec) : evaluateQc(task.node, execResult.output, task.qcSpec);
+        out.lastScore = verdict.score;
+        out.lastBreakdown = verdict.breakdown;
+        attemptLogs.append(Object{{"attempt", attempt},
+                                  {"provider_id", provider.id},
+                                  {"deployment", provider.deployment},
+                                  {"ok", verdict.passed},
+                                  {"qc_score", verdict.score},
+                                  {"hard_score", verdict.hardScore},
+                                  {"semantic_score", verdict.semanticScore},
+                                  {"critique", verdict.critique},
+                                  {"repair_prompt_hint", verdict.repairPromptHint},
+                                  {"latency_ms", execResult.latencyMs}});
+
+        if (verdict.passed) {
+            if (provider.id != "builtin-local") {
+                out.telemetryEvents.append(Object{{"provider_id", provider.id},
+                                                  {"ok", true},
+                                                  {"latency_ms", execResult.latencyMs},
+                                                  {"error", QString()}});
+            }
+            out.output = execResult.output;
+            out.succeeded = true;
+            break;
+        }
+
+        lastError = verdict.critique.isEmpty() ? QStringLiteral("质检未达标") : verdict.critique;
+        if (provider.id != "builtin-local") {
+            out.telemetryEvents.append(Object{{"provider_id", provider.id},
+                                              {"ok", false},
+                                              {"latency_ms", execResult.latencyMs},
+                                              {"error", lastError}});
+        }
+        qcFeedback = verdict.repairPromptHint.isEmpty() ? lastError : (lastError + " | " + verdict.repairPromptHint);
+    }
+
+    out.state["digest"] = task.nodeDigest;
+    out.state["cache_hit"] = false;
+    out.state["provider_id"] = out.chosenProviderId;
+    out.state["deployment"] = out.chosenDeployment;
+    out.state["quality_tier"] = qualityTier;
+    out.state["qc_score"] = out.lastScore;
+    out.state["qc_breakdown"] = out.lastBreakdown;
+    out.state["escalated"] = attemptLogs.size() > 1;
+    out.state["budget_downgraded"] = task.budgetDowngraded;
+    if (!task.budgetNote.isEmpty()) out.state["budget_note"] = task.budgetNote;
+    out.state["estimated_cost_cny"] = chosenPriceCny;
+    out.state["media_path"] = out.output["file_path"].toString();
+    out.state["execution_mode"] = out.output["execution_mode"].toString("live");
+    out.state["latency_ms"] = totalLatency;
+    out.state["attempts"] = attemptLogs.size();
+    out.state["attempt_logs"] = attemptLogs;
+    out.state["updated_at"] = nowSeconds();
+
+    if (out.succeeded) {
+        out.state["status"] = "passed";
+        out.state["error"] = QString();
+    } else if (cancel && cancel->load()) {
+        out.state["status"] = "cancelled";
+        out.state["error"] = "用户已取消运行";
+    } else {
+        out.state["status"] = task.qcSpec["review_on_exhausted"].toBool(true) ? "needs_review" : "failed";
+        out.state["error"] = lastError;
+    }
+    return out;
+}
+
 Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCacheNodes, const NodeExecutor &executor,
-                      const QcEvaluator &qcEval) {
+                      const QcEvaluator &qcEval, const CancelFlag &cancel = {},
+                      const WaveProgressCallback &onWave = {}) {
     const Object workflow = run["workflow"].toObject();
     const QStringList order = validateAndOrder(workflow);
     const Object inputs = run["inputs"].toObject();
@@ -480,249 +680,258 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
         if (!st["digest"].toString().isEmpty()) nodeDigests.insert(nid, st["digest"].toString());
     }
 
-    int cacheHits = 0;
     int executedCount = 0;
+    int maxParallelWave = 1;
+    bool cancelled = false;
+
+    // Wave-based topological scheduler: executes all independent ready nodes concurrently in each wave.
+    for (int waveGuard = 0; waveGuard <= order.size(); ++waveGuard) {
+        if (cancel && cancel->load()) {
+            cancelled = true;
+            break;
+        }
+        QList<WaveNodeTask> waveTasks;
+        bool stateChanged = false;
+
+        for (const auto &nodeId : order) {
+            auto state = nodeStates[nodeId].toObject();
+            const QString prevStatus = state["status"].toString("pending");
+            if (prevStatus == "passed" || prevStatus == "cached" || prevStatus == "approved" ||
+                prevStatus == "failed" || prevStatus == "blocked" || prevStatus == "needs_review" ||
+                prevStatus == "waiting_approval" || prevStatus == "cancelled") {
+                continue;
+            }
+
+            const Object node = findNode(workflow, nodeId);
+            bool depBlockedByFailure = false;
+            bool depWaiting = false;
+            QStringList blockingDeps;
+            QMap<QString, QString> upstreamDigests;
+            for (const auto &depVal : node["depends_on"].toArray()) {
+                const QString depId = depVal.toString();
+                const QString depStatus = nodeStates[depId].toObject()["status"].toString("pending");
+                if (depStatus == "failed" || depStatus == "blocked" || depStatus == "needs_review" ||
+                    depStatus == "cancelled") {
+                    depBlockedByFailure = true;
+                    blockingDeps.append(depId);
+                } else if (depStatus != "passed" && depStatus != "cached" && depStatus != "approved") {
+                    depWaiting = true;
+                    blockingDeps.append(depId);
+                } else {
+                    upstreamDigests.insert(depId, nodeDigests.value(depId));
+                }
+            }
+            if (depBlockedByFailure) {
+                state["status"] = "blocked";
+                state["error"] = "前置节点未通过：" + blockingDeps.join(", ");
+                nodeStates[nodeId] = state;
+                stateChanged = true;
+                continue;
+            }
+            if (depWaiting) {
+                continue;
+            }
+
+            const QString type = node["type"].toString();
+            if (type == "human_gate") {
+                state["status"] = "waiting_approval";
+                state["message"] = node["prompt"].toString("等待人工审核确认后继续后续节点");
+                state["updated_at"] = nowSeconds();
+                nodeStates[nodeId] = state;
+                stateChanged = true;
+                continue;
+            }
+
+            const Object resolvedInput = resolveValue(node["params"].toObject(), inputs, nodeOutputs).toObject();
+            const QString outputCategory = outputCategoryForNode(node);
+            const QString preferredProvider = node["provider_id"].toString();
+            const QString nodeDeployment = node["deployment"].toString(preferredDeployment);
+            QStringList requiredTags;
+            for (const auto &t : node["tags"].toArray()) requiredTags.append(t.toString());
+
+            QList<LocalProviders::Provider> chain;
+            if (!outputCategory.isEmpty()) {
+                chain = LocalProviders::routeChain(store, outputCategory, preferredProvider, requiredTags, nodeDeployment);
+            }
+            if (chain.isEmpty()) {
+                LocalProviders::Provider dummy;
+                dummy.id = preferredProvider.isEmpty() ? QStringLiteral("builtin-local") : preferredProvider;
+                dummy.name = "内置执行器";
+                dummy.deployment = nodeDeployment.isEmpty() ? QStringLiteral("local") : nodeDeployment;
+                dummy.model = node["model"].toString("default");
+                chain.append(dummy);
+            }
+
+            // Budget Guardrail check before executing paid online nodes
+            bool budgetDowngraded = false;
+            QString budgetNote;
+            if (chain.first().deployment == "online" && !outputCategory.isEmpty()) {
+                const double estCost = chain.first().priceMicros > 0 ? (double(chain.first().priceMicros) / 1000000.0) : 0.05;
+                const auto guard = UsageAnalytics::checkBudgetGuardrail(store, projectId, estCost);
+                if (!guard["allowed"].toBool(true)) {
+                    const QString action = guard["action"].toString("downgrade_to_local");
+                    budgetNote = guard["reason"].toString();
+                    if (action == "pause_for_approval") {
+                        state["status"] = "waiting_approval";
+                        state["message"] = budgetNote + "（已暂停，批准后继续或改用本机免费算力）";
+                        state["budget_note"] = budgetNote;
+                        state["updated_at"] = nowSeconds();
+                        nodeStates[nodeId] = state;
+                        stateChanged = true;
+                        continue;
+                    }
+                    // Strictly filter to non-online (local / remote_server) free engines on budget downgrade
+                    QList<LocalProviders::Provider> freeChain;
+                    for (const auto &cand : LocalProviders::routeChain(store, outputCategory, {}, requiredTags, "local")) {
+                        if (cand.deployment != "online") freeChain.append(cand);
+                    }
+                    if (freeChain.isEmpty()) {
+                        for (const auto &cand :
+                             LocalProviders::routeChain(store, outputCategory, {}, requiredTags, "remote_server")) {
+                            if (cand.deployment != "online") freeChain.append(cand);
+                        }
+                    }
+                    if (!freeChain.isEmpty()) {
+                        chain = freeChain;
+                    } else {
+                        LocalProviders::Provider localFallback;
+                        localFallback.id = QStringLiteral("budget-local-fallback");
+                        localFallback.name = "预算保护本机降级引擎";
+                        localFallback.deployment = QStringLiteral("local");
+                        localFallback.model = chain.first().model;
+                        chain = {localFallback};
+                    }
+                    budgetDowngraded = true;
+                }
+            }
+
+            const QString primaryFingerprint =
+                chain.first().id + ":" + chain.first().model + ":" + chain.first().deployment;
+            const QString nodeDigest =
+                computeNodeDigest(node, resolvedInput, primaryFingerprint, upstreamDigests, qualityTier);
+            const bool allowCache = node["cache"].toBool(true) && !bypassCacheNodes.contains(nodeId);
+
+            if (allowCache) {
+                const auto cached = store.setting(cachePrefix + nodeDigest);
+                if (cacheEntryStillValid(cached)) {
+                    state["status"] = "cached";
+                    state["digest"] = nodeDigest;
+                    state["cache_hit"] = true;
+                    state["provider_id"] = cached["provider_id"];
+                    state["deployment"] = cached["deployment"];
+                    state["qc_score"] = cached["qc_score"].toDouble(1.0);
+                    state["qc_breakdown"] = cached["qc_breakdown"];
+                    state["quality_tier"] = qualityTier;
+                    state["escalated"] = false;
+                    state["budget_downgraded"] = budgetDowngraded;
+                    state["estimated_cost_cny"] = 0.0;
+                    state["media_path"] = cached["output"].toObject()["file_path"].toString();
+                    state["execution_mode"] = cached["output"].toObject()["execution_mode"].toString("cached");
+                    state["latency_ms"] = 0.0;
+                    state["attempts"] = 0;
+                    state["error"] = QString();
+                    state["updated_at"] = nowSeconds();
+                    nodeStates[nodeId] = state;
+                    nodeOutputs[nodeId] = cached["output"].toObject();
+                    nodeDigests.insert(nodeId, nodeDigest);
+                    stateChanged = true;
+                    continue;
+                }
+            }
+
+            Object qcSpec = node["qc"].toObject();
+            if (qualityTier == "draft" && qcSpec.contains("min_score")) {
+                qcSpec["min_score"] = qMax(0.55, qcSpec["min_score"].toDouble(0.75) * 0.85);
+            }
+            waveTasks.append(WaveNodeTask{nodeId, node, state, resolvedInput, nodeDigest, chain, qcSpec,
+                                          budgetDowngraded, budgetNote});
+        }
+
+        if (waveTasks.isEmpty()) {
+            if (!stateChanged) break;
+            continue;
+        }
+
+        maxParallelWave = qMax(maxParallelWave, int(waveTasks.size()));
+        if (onWave) {
+            // Mark wave nodes as running for live UI pulse before execution starts
+            for (const auto &t : waveTasks) {
+                auto st = nodeStates[t.nodeId].toObject();
+                st["status"] = "running";
+                nodeStates[t.nodeId] = st;
+            }
+            run["node_states"] = nodeStates;
+            run["node_outputs"] = nodeOutputs;
+            run["status"] = "running";
+            onWave(run);
+        }
+
+        // Execute independent wave nodes truly in parallel when custom thread-safe executor is provided
+        // (or safely sequential on main thread when defaultNodeExecutor accesses QSqlDatabase Store).
+        QList<WaveNodeOutcome> outcomes;
+        if (waveTasks.size() >= 2 && executor) {
+            std::vector<std::future<WaveNodeOutcome>> futures;
+            futures.reserve(size_t(waveTasks.size()));
+            for (const auto &task : waveTasks) {
+                futures.push_back(std::async(std::launch::async, [&, task]() {
+                    return runPreparedNode(nullptr, projectId, qualityTier, task, executor, qcEval, cancel);
+                }));
+            }
+            for (auto &f : futures) outcomes.append(f.get());
+        } else {
+            for (const auto &task : waveTasks) {
+                outcomes.append(runPreparedNode(&store, projectId, qualityTier, task, executor, qcEval, cancel));
+            }
+        }
+
+        // Deterministically commit wave outcomes & telemetry back to SQLite Store on main thread
+        for (const auto &out : outcomes) {
+            ++executedCount;
+            for (const auto &ev : out.telemetryEvents) {
+                LocalProviders::recordTelemetry(store, ev["provider_id"].toString(), ev["ok"].toBool(),
+                                                ev["latency_ms"].toDouble(), ev["error"].toString());
+            }
+            nodeStates[out.nodeId] = out.state;
+            if (out.succeeded) {
+                nodeOutputs[out.nodeId] = out.output;
+                nodeDigests.insert(out.nodeId, out.nodeDigest);
+                if (out.allowCacheWrite) {
+                    store.setSetting(cachePrefix + out.nodeDigest,
+                                     Object{{"digest", out.nodeDigest},
+                                            {"provider_id", out.chosenProviderId},
+                                            {"deployment", out.chosenDeployment},
+                                            {"quality_tier", qualityTier},
+                                            {"qc_score", out.lastScore},
+                                            {"qc_breakdown", out.lastBreakdown},
+                                            {"output", out.output},
+                                            {"cached_at", nowSeconds()}});
+                }
+            }
+        }
+
+        if (onWave) {
+            run["node_states"] = nodeStates;
+            run["node_outputs"] = nodeOutputs;
+            onWave(run);
+        }
+    }
+
+    int cacheHits = 0;
     int waitingCount = 0;
     int failedCount = 0;
     int passedCount = 0;
-
-    for (const auto &nodeId : order) {
-        auto state = nodeStates[nodeId].toObject();
-        const QString prevStatus = state["status"].toString("pending");
-        if (prevStatus == "passed" || prevStatus == "cached" || prevStatus == "approved") {
+    for (const auto &nid : order) {
+        const QString st = nodeStates[nid].toObject()["status"].toString("pending");
+        if (st == "cached") {
+            ++cacheHits;
             ++passedCount;
-            if (prevStatus == "cached") ++cacheHits;
-            continue;
-        }
-
-        const Object node = findNode(workflow, nodeId);
-        // Check upstream dependencies
-        bool depBlockedByFailure = false;
-        bool depWaiting = false;
-        QStringList blockingDeps;
-        QMap<QString, QString> upstreamDigests;
-        for (const auto &depVal : node["depends_on"].toArray()) {
-            const QString depId = depVal.toString();
-            const QString depStatus = nodeStates[depId].toObject()["status"].toString("pending");
-            if (depStatus == "failed" || depStatus == "blocked" || depStatus == "needs_review") {
-                depBlockedByFailure = true;
-                blockingDeps.append(depId);
-            } else if (depStatus != "passed" && depStatus != "cached" && depStatus != "approved") {
-                depWaiting = true;
-                blockingDeps.append(depId);
-            } else {
-                upstreamDigests.insert(depId, nodeDigests.value(depId));
-            }
-        }
-        if (depBlockedByFailure) {
-            state["status"] = "blocked";
-            state["error"] = "前置节点未通过：" + blockingDeps.join(", ");
-            nodeStates[nodeId] = state;
-            ++failedCount;
-            continue;
-        }
-        if (depWaiting) {
-            state["status"] = "pending";
-            nodeStates[nodeId] = state;
-            ++waitingCount;
-            continue;
-        }
-
-        const QString type = node["type"].toString();
-        if (type == "human_gate") {
-            if (prevStatus == "waiting_approval") {
-                ++waitingCount;
-                continue;
-            }
-            state["status"] = "waiting_approval";
-            state["message"] = node["prompt"].toString("等待人工审核确认后继续后续节点");
-            state["updated_at"] = nowSeconds();
-            nodeStates[nodeId] = state;
-            ++waitingCount;
-            continue;
-        }
-
-        const Object resolvedInput = resolveValue(node["params"].toObject(), inputs, nodeOutputs).toObject();
-        const QString outputCategory = outputCategoryForNode(node);
-        const QString preferredProvider = node["provider_id"].toString();
-        const QString nodeDeployment = node["deployment"].toString(preferredDeployment);
-        QStringList requiredTags;
-        for (const auto &t : node["tags"].toArray()) requiredTags.append(t.toString());
-
-        QList<LocalProviders::Provider> chain;
-        if (!outputCategory.isEmpty()) {
-            chain = LocalProviders::routeChain(store, outputCategory, preferredProvider, requiredTags, nodeDeployment);
-        }
-        if (chain.isEmpty()) {
-            LocalProviders::Provider dummy;
-            dummy.id = preferredProvider.isEmpty() ? QStringLiteral("builtin-local") : preferredProvider;
-            dummy.name = "内置执行器";
-            dummy.deployment = nodeDeployment.isEmpty() ? QStringLiteral("local") : nodeDeployment;
-            dummy.model = node["model"].toString("default");
-            chain.append(dummy);
-        }
-
-        const QString primaryFingerprint = chain.first().id + ":" + chain.first().model + ":" + chain.first().deployment;
-        const QString nodeDigest =
-            computeNodeDigest(node, resolvedInput, primaryFingerprint, upstreamDigests, qualityTier);
-        const bool allowCache = node["cache"].toBool(true) && !bypassCacheNodes.contains(nodeId);
-
-        if (allowCache) {
-            const auto cached = store.setting(cachePrefix + nodeDigest);
-            if (cacheEntryStillValid(cached)) {
-                state["status"] = "cached";
-                state["digest"] = nodeDigest;
-                state["cache_hit"] = true;
-                state["provider_id"] = cached["provider_id"];
-                state["deployment"] = cached["deployment"];
-                state["qc_score"] = cached["qc_score"].toDouble(1.0);
-                state["qc_breakdown"] = cached["qc_breakdown"];
-                state["quality_tier"] = qualityTier;
-                state["escalated"] = false;
-                state["estimated_cost_cny"] = 0.0;
-                state["media_path"] = cached["output"].toObject()["file_path"].toString();
-                state["execution_mode"] = cached["output"].toObject()["execution_mode"].toString("cached");
-                state["latency_ms"] = 0.0;
-                state["attempts"] = 0;
-                state["error"] = QString();
-                state["updated_at"] = nowSeconds();
-                nodeStates[nodeId] = state;
-                nodeOutputs[nodeId] = cached["output"].toObject();
-                nodeDigests.insert(nodeId, nodeDigest);
-                ++cacheHits;
-                ++passedCount;
-                continue;
-            }
-        }
-
-        // Self-healing execution loop with Dual-Layer QC gate + adaptive provider escalation.
-        Object qcSpec = node["qc"].toObject();
-        if (qualityTier == "draft" && qcSpec.contains("min_score")) {
-            qcSpec["min_score"] = qMax(0.55, qcSpec["min_score"].toDouble(0.75) * 0.85);
-        }
-        const int maxAttempts = qBound(1, qcSpec["max_attempts"].toInt(qMax(1, int(chain.size()))), 6);
-        const bool escalateOnFail = qcSpec.contains("escalate_on_fail") ? qcSpec["escalate_on_fail"].toBool(true) : true;
-
-        bool succeeded = false;
-        QString qcFeedback;
-        QString lastError;
-        double lastScore = 0.0;
-        Object lastBreakdown;
-        Array attemptLogs;
-        Object finalOutput;
-        QString chosenProviderId;
-        QString chosenDeployment;
-        double chosenPriceCny = 0.0;
-        double totalLatency = 0.0;
-
-        for (int attempt = 1; attempt <= maxAttempts; ++attempt) {
-            const int providerIdx = escalateOnFail ? qMin(attempt - 1, int(chain.size()) - 1) : 0;
-            const auto &provider = chain[providerIdx];
-            chosenProviderId = provider.id;
-            chosenDeployment = provider.deployment;
-            chosenPriceCny = provider.deployment == "online" ? (double(provider.priceMicros) / 1000000.0) : 0.0;
-
-            NodeExecution execResult;
-            try {
-                if (executor) {
-                    execResult = executor(node, resolvedInput, provider, qcFeedback, attempt);
-                } else {
-                    execResult =
-                        defaultNodeExecutor(store, projectId, node, resolvedInput, provider, qcFeedback, attempt, qualityTier);
-                }
-            } catch (const std::exception &e) {
-                execResult.ok = false;
-                execResult.error = QString::fromUtf8(e.what());
-            }
-            totalLatency += execResult.latencyMs;
-
-            if (!execResult.ok) {
-                lastError = execResult.error.isEmpty() ? QStringLiteral("节点执行失败") : execResult.error;
-                if (provider.id != "builtin-local") {
-                    LocalProviders::recordTelemetry(store, provider.id, false, execResult.latencyMs, lastError);
-                }
-                attemptLogs.append(Object{{"attempt", attempt},
-                                          {"provider_id", provider.id},
-                                          {"deployment", provider.deployment},
-                                          {"ok", false},
-                                          {"error", lastError},
-                                          {"latency_ms", execResult.latencyMs}});
-                qcFeedback = "上次执行异常：" + lastError;
-                continue;
-            }
-
-            const QcVerdict verdict =
-                qcEval ? qcEval(node, execResult.output, qcSpec) : evaluateQc(node, execResult.output, qcSpec);
-            lastScore = verdict.score;
-            lastBreakdown = verdict.breakdown;
-            attemptLogs.append(Object{{"attempt", attempt},
-                                      {"provider_id", provider.id},
-                                      {"deployment", provider.deployment},
-                                      {"ok", verdict.passed},
-                                      {"qc_score", verdict.score},
-                                      {"hard_score", verdict.hardScore},
-                                      {"semantic_score", verdict.semanticScore},
-                                      {"critique", verdict.critique},
-                                      {"repair_prompt_hint", verdict.repairPromptHint},
-                                      {"latency_ms", execResult.latencyMs}});
-
-            if (verdict.passed) {
-                if (provider.id != "builtin-local") {
-                    LocalProviders::recordTelemetry(store, provider.id, true, execResult.latencyMs);
-                }
-                finalOutput = execResult.output;
-                succeeded = true;
-                break;
-            }
-
-            // QC failed -> record degraded telemetry and escalate with structured critique + repair hint
-            lastError = verdict.critique.isEmpty() ? QStringLiteral("质检未达标") : verdict.critique;
-            if (provider.id != "builtin-local") {
-                LocalProviders::recordTelemetry(store, provider.id, false, execResult.latencyMs, lastError);
-            }
-            qcFeedback = verdict.repairPromptHint.isEmpty() ? lastError : (lastError + " | " + verdict.repairPromptHint);
-        }
-
-        ++executedCount;
-        state["digest"] = nodeDigest;
-        state["cache_hit"] = false;
-        state["provider_id"] = chosenProviderId;
-        state["deployment"] = chosenDeployment;
-        state["quality_tier"] = qualityTier;
-        state["qc_score"] = lastScore;
-        state["qc_breakdown"] = lastBreakdown;
-        state["escalated"] = attemptLogs.size() > 1;
-        state["estimated_cost_cny"] = chosenPriceCny;
-        state["media_path"] = finalOutput["file_path"].toString();
-        state["execution_mode"] = finalOutput["execution_mode"].toString("live");
-        state["latency_ms"] = totalLatency;
-        state["attempts"] = attemptLogs.size();
-        state["attempt_logs"] = attemptLogs;
-        state["updated_at"] = nowSeconds();
-
-        if (succeeded) {
-            state["status"] = "passed";
-            state["error"] = QString();
-            nodeOutputs[nodeId] = finalOutput;
-            nodeDigests.insert(nodeId, nodeDigest);
+        } else if (st == "passed" || st == "approved") {
             ++passedCount;
-            if (node["cache"].toBool(true)) {
-                store.setSetting(cachePrefix + nodeDigest,
-                                 Object{{"digest", nodeDigest},
-                                        {"provider_id", chosenProviderId},
-                                        {"deployment", chosenDeployment},
-                                        {"quality_tier", qualityTier},
-                                        {"qc_score", lastScore},
-                                        {"qc_breakdown", lastBreakdown},
-                                        {"output", finalOutput},
-                                        {"cached_at", nowSeconds()}});
-            }
-        } else {
-            state["status"] = qcSpec["review_on_exhausted"].toBool(true) ? "needs_review" : "failed";
-            state["error"] = lastError;
+        } else if (st == "waiting_approval" || st == "pending") {
+            ++waitingCount;
+        } else if (st == "failed" || st == "blocked" || st == "needs_review" || st == "cancelled") {
             ++failedCount;
         }
-        nodeStates[nodeId] = state;
     }
 
     run["node_states"] = nodeStates;
@@ -733,12 +942,20 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
                             {"cache_hits", cacheHits},
                             {"executed_nodes", executedCount},
                             {"waiting_nodes", waitingCount},
-                            {"failed_nodes", failedCount}};
-    if (failedCount > 0 && waitingCount == 0) run["status"] = "partial_failed";
+                            {"failed_nodes", failedCount},
+                            {"max_parallel_wave", maxParallelWave}};
+    if (cancelled) run["status"] = "cancelled";
+    else if (failedCount > 0 && waitingCount == 0) run["status"] = "partial_failed";
     else if (waitingCount > 0) run["status"] = "waiting_approval";
     else run["status"] = "succeeded";
 
     saveRun(store, run);
+    if (run["status"].toString() == "succeeded") {
+        try {
+            MemoryBank::captureFromRun(store, run);
+        } catch (...) {
+        }
+    }
     return run;
 }
 
@@ -919,7 +1136,26 @@ Array builtinTemplates() {
                    {"depends_on", Array{"report_body", "infographic"}},
                    {"params", Object{{"report", "{{nodes.report_body.text}}"}, {"visual", "{{nodes.infographic.text}}"}}}}}}};
 
-    return {filmPipeline, designFactory, charConsistency, researchBrief};
+    auto mcpAutomation = Object{
+        {"schema", "fbwx-workflow/1"},
+        {"id", "sop-mcp-agent-automation"},
+        {"pack", "research-office"},
+        {"name", "MCP 工具总线 · 通用跨系统自动化流水线"},
+        {"description", "演示 FBW-X OS 通用底座：大语言模型拆解指令 → 并行调用原生 MCP 工具节点 → 结果聚合与标准化交付。"},
+        {"nodes", Array{
+            Object{{"id", "plan"}, {"title", "1. 任务指令结构化拆解"}, {"type", "llm_step"},
+                   {"params", Object{{"prompt", "拆解自动化任务并生成工具参数：{{inputs.brief}}"}}}},
+            Object{{"id", "mcp_fetch"}, {"title", "2A. MCP 外部工具数据采集"}, {"type", "mcp_tool"},
+                   {"depends_on", Array{"plan"}},
+                   {"params", Object{{"server_id", "local-mcp"}, {"tool", "fetch_context"}, {"brief", "{{inputs.brief}}"}}}},
+            Object{{"id", "visual_card"}, {"title", "2B. 配套汇报视觉卡片"}, {"type", "image_batch"},
+                   {"depends_on", Array{"plan"}},
+                   {"params", Object{{"prompt", "现代暗调汇报封面：{{nodes.plan.text}}"}, {"preset", "1k-16_9"}}}},
+            Object{{"id", "deliver"}, {"title", "3. 自动汇总结论与交付包"}, {"type", "deliver_pack"},
+                   {"depends_on", Array{"mcp_fetch", "visual_card"}},
+                   {"params", Object{{"mcp", "{{nodes.mcp_fetch.text}}"}, {"visual", "{{nodes.visual_card.text}}"}}}}}}};
+
+    return {filmPipeline, designFactory, charConsistency, researchBrief, mcpAutomation};
 }
 
 Array listTemplates(const Store &store) {
@@ -971,7 +1207,7 @@ Object loadTemplate(const Store &store, const QString &workflowId) {
 
 Object startRun(Store &store, const QString &projectId, const Object &workflow, const Object &inputs,
                 const QString &preferredDeployment, const NodeExecutor &executor, const QcEvaluator &qcEval,
-                const QString &qualityTier) {
+                const QString &qualityTier, const CancelFlag &cancel, const WaveProgressCallback &onWave) {
     validateAndOrder(workflow);
     const QString tier = (qualityTier == "draft") ? QStringLiteral("draft") : QStringLiteral("final");
     Object run{{"schema", "fbwx-workflow-run/1"},
@@ -989,17 +1225,19 @@ Object startRun(Store &store, const QString &projectId, const Object &workflow, 
                {"node_states", Object{}},
                {"node_outputs", Object{}}};
     saveRun(store, run);
-    return executeRunLoop(store, run, {}, executor, qcEval);
+    return executeRunLoop(store, run, {}, executor, qcEval, cancel, onWave);
 }
 
-Object resumeRun(Store &store, const QString &runId, const NodeExecutor &executor, const QcEvaluator &qcEval) {
+Object resumeRun(Store &store, const QString &runId, const NodeExecutor &executor, const QcEvaluator &qcEval,
+                 const CancelFlag &cancel, const WaveProgressCallback &onWave) {
     auto run = loadRun(store, runId);
     need(!run.isEmpty(), "未找到工作流运行记录：" + runId);
-    return executeRunLoop(store, run, {}, executor, qcEval);
+    return executeRunLoop(store, run, {}, executor, qcEval, cancel, onWave);
 }
 
 Object approveGate(Store &store, const QString &runId, const QString &nodeId, const QString &note,
-                   const NodeExecutor &executor, const QcEvaluator &qcEval) {
+                   const NodeExecutor &executor, const QcEvaluator &qcEval, const CancelFlag &cancel,
+                   const WaveProgressCallback &onWave) {
     auto run = loadRun(store, runId);
     need(!run.isEmpty(), "未找到工作流运行记录：" + runId);
     auto states = run["node_states"].toObject();
@@ -1014,11 +1252,12 @@ Object approveGate(Store &store, const QString &runId, const QString &nodeId, co
     outputs[nodeId] = Object{{"approved", true}, {"note", note}};
     run["node_outputs"] = outputs;
     saveRun(store, run);
-    return executeRunLoop(store, run, {}, executor, qcEval);
+    return executeRunLoop(store, run, {}, executor, qcEval, cancel, onWave);
 }
 
 Object rerunNode(Store &store, const QString &runId, const QString &nodeId, bool bypassCache,
-                 const NodeExecutor &executor, const QcEvaluator &qcEval) {
+                 const NodeExecutor &executor, const QcEvaluator &qcEval, const CancelFlag &cancel,
+                 const WaveProgressCallback &onWave) {
     auto run = loadRun(store, runId);
     need(!run.isEmpty(), "未找到工作流运行记录：" + runId);
     const auto workflow = run["workflow"].toObject();
@@ -1034,7 +1273,8 @@ Object rerunNode(Store &store, const QString &runId, const QString &nodeId, bool
     run["node_states"] = states;
     run["node_outputs"] = outputs;
     saveRun(store, run);
-    return executeRunLoop(store, run, bypassCache ? QSet<QString>{nodeId} : QSet<QString>{}, executor, qcEval);
+    return executeRunLoop(store, run, bypassCache ? QSet<QString>{nodeId} : QSet<QString>{}, executor, qcEval, cancel,
+                          onWave);
 }
 
 Object loadRun(const Store &store, const QString &runId) {
@@ -1071,9 +1311,9 @@ Array runTests() {
         if (!cond) throw Failure(msg);
     };
 
-    test("内置四套行业 SOP 工作流均通过 DAG 拓扑合法性校验且拒绝环路", [&] {
+    test("内置行业 SOP 工作流均通过 DAG 拓扑合法性校验且拒绝环路", [&] {
         const auto all = builtinTemplates();
-        needLocal(all.size() == 4, "内置 SOP 工作流数量不足");
+        needLocal(all.size() >= 5, "内置 SOP 工作流数量不足");
         for (const auto &entry : all) {
             const auto order = validateAndOrder(entry.toObject());
             needLocal(order.size() >= 4, "内置工作流节点过少");
@@ -1107,10 +1347,12 @@ Array runTests() {
                 Object{{"id", "shot_b"}, {"title", "镜头B"}, {"type", "image_batch"},
                        {"depends_on", Array{"plan"}}, {"params", Object{{"prompt", "{{nodes.plan.text}}-B"}}}}}}};
 
+        QMutex callMu;
         int calls = 0;
         QMap<QString, int> callsByNode;
         NodeExecutor exec = [&](const Object &node, const Object &in, const LocalProviders::Provider &, const QString &,
                                 int) -> NodeExecution {
+            QMutexLocker lk(&callMu);
             ++calls;
             callsByNode[node["id"].toString()] += 1;
             return {true, Object{{"text", "ok:" + in["prompt"].toString()}}, {}, 10.0, "builtin", "local"};
@@ -1255,6 +1497,63 @@ Array runTests() {
         needLocal(calls == 2 && finalRun["quality_tier"].toString() == "final", "切换终稿档未隔离草稿缓存");
         const auto st = finalRun["node_states"].toObject()["render"].toObject();
         needLocal(st["qc_breakdown"].toObject()["schema"].toString() == "fbwx-dual-qc/1", "缺少双层质检明细");
+    });
+
+    test("独立分支真并发波次调度、预算红线自动降级至本机与取消信号生效", [&] {
+        QTemporaryDir dir;
+        Store store(dir.path());
+        Object wf{
+            {"schema", "fbwx-workflow/1"},
+            {"id", "parallel-wave-test"},
+            {"name", "并发波次与预算熔断测试"},
+            {"nodes", Array{
+                Object{{"id", "root"}, {"title", "起始"}, {"type", "llm_step"}, {"params", Object{{"prompt", "start"}}}},
+                Object{{"id", "b1"}, {"title", "分支1"}, {"type", "image_batch"}, {"provider_id", "paid-cloud"},
+                       {"depends_on", Array{"root"}}, {"params", Object{{"prompt", "branch 1"}}}},
+                Object{{"id", "b2"}, {"title", "分支2"}, {"type", "audio_step"}, {"depends_on", Array{"root"}},
+                       {"params", Object{{"prompt", "branch 2"}}}},
+                Object{{"id", "join"}, {"title", "合流"}, {"type", "deliver_pack"}, {"depends_on", Array{"b1", "b2"}}}}}};
+
+        std::atomic<int> activeWorkers{0};
+        std::atomic<int> peakWorkers{0};
+        NodeExecutor exec = [&](const Object &node, const Object &, const LocalProviders::Provider &p, const QString &,
+                                int) -> NodeExecution {
+            const int cur = ++activeWorkers;
+            int prev = peakWorkers.load();
+            while (cur > prev && !peakWorkers.compare_exchange_weak(prev, cur)) {}
+            if (node["id"].toString().startsWith("b")) QThread::msleep(80);
+            --activeWorkers;
+            return {true, Object{{"text", "ok:" + node["id"].toString()}}, {}, 80.0, p.id, p.deployment};
+        };
+
+        // Enable strict ¥0.01 budget cap to verify automatic downgrade from high-priority paid cloud to local engine
+        LocalProviders::Provider paid;
+        paid.id = "paid-cloud"; paid.name = "付费云端"; paid.protocol = "json-media"; paid.output = "image";
+        paid.deployment = "online"; paid.baseUrl = "https://paid.example/v1"; paid.model = "img-pro";
+        paid.modes = {"text"}; paid.priceMicros = 500000; paid.priority = 90; paid.enabled = true;
+        LocalProviders::Provider freeLoc;
+        freeLoc.id = "free-local"; freeLoc.name = "免费本机"; freeLoc.protocol = "comfyui"; freeLoc.output = "image";
+        freeLoc.deployment = "local"; freeLoc.baseUrl = "http://127.0.0.1:8188"; freeLoc.model = "flux";
+        freeLoc.modes = {"text"}; freeLoc.priority = 50; freeLoc.enabled = true;
+        needLocal(LocalProviders::save(store, Array{paid.toJson(), freeLoc.toJson()}), "保存预算降级双线路失败");
+        needLocal(LocalProviders::setKey(store, "paid-cloud", "sk-paid-test"), "写入付费线路测试密钥失败");
+        UsageAnalytics::saveBudgetGuardrail(store, Object{{"enabled", true},
+                                                          {"project_cny_cap", 0.01},
+                                                          {"daily_cny_cap", 0.01},
+                                                          {"action", "downgrade_to_local"}});
+        const auto proj = store.create("预算并发测试工程");
+        const auto run = startRun(store, proj["id"].toString(), wf, {}, {}, exec);
+        needLocal(run["status"].toString() == "succeeded", "并发工作流未成功完成");
+        needLocal(run["metrics"].toObject()["max_parallel_wave"].toInt() == 2 && peakWorkers.load() >= 2,
+                  "独立分支未实现真实多线程并发执行");
+        const auto b1State = run["node_states"].toObject()["b1"].toObject();
+        needLocal(b1State["budget_downgraded"].toBool() && b1State["deployment"].toString() == "local",
+                  "超预算红线未自动降级至本机免费引擎");
+
+        // Verify cooperative cancellation
+        auto cancel = std::make_shared<std::atomic_bool>(true);
+        const auto cancelledRun = startRun(store, proj["id"].toString(), wf, {}, {}, exec, {}, "final", cancel);
+        needLocal(cancelledRun["status"].toString() == "cancelled", "取消信号未中止工作流");
     });
 
     return checks;

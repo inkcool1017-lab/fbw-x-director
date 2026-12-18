@@ -15,6 +15,8 @@
 #include "production-quality.h"
 #include "team-bundle.h"
 #include "usage-analytics.h"
+#include "memory-bank.h"
+#include "mcp-bridge.h"
 #include "local-media-adapter.h"
 #include "local-production-grant.h"
 #include "direction-review.h"
@@ -2792,6 +2794,8 @@ int runSelfTests(const QString &appRoot, const QString &skillRoot, const QString
     appendChecks(ProductionQuality::runTests());
     appendChecks(TeamBundle::runTests());
     appendChecks(UsageAnalytics::runTests());
+    appendChecks(MemoryBank::runTests());
+    appendChecks(McpBridge::runTests());
     test("无边框顶栏与窗口三按钮在多尺寸下零重叠且顶栏按钮不被拖动手势吞没", [&] {
         QTemporaryDir uiDir;
         require(uiDir.isValid(), "无法创建 UI 几何自测目录");
@@ -2868,6 +2872,19 @@ int runSelfTests(const QString &appRoot, const QString &skillRoot, const QString
         graphModeBtn->click();
         QApplication::processEvents();
         require(dagGraph->isVisible(), "切回 2D 画布视图失败");
+
+        // Verify v0.20 Visual DAG Node Authoring (add node + apply edit)
+        const int beforeNodes = wf->findChild<QListWidget *>()->count();
+        auto *addNodeBtn = wf->findChild<QPushButton *>("workflowAddNodeBtn");
+        auto *editTitle = wf->findChild<QLineEdit *>("workflowEditTitle");
+        auto *applyNodeBtn = wf->findChild<QPushButton *>("workflowApplyNodeBtn");
+        require(addNodeBtn && editTitle && applyNodeBtn, "缺少 v0.20 可视化 DAG 节点编辑控件");
+        addNodeBtn->click();
+        QApplication::processEvents();
+        editTitle->setText("自定义视觉增强节点");
+        applyNodeBtn->click();
+        QApplication::processEvents();
+        require(dagGraph->scene()->items().size() > beforeNodes, "新增自定义 DAG 节点未渲染至画布");
 
         // Verify DialogFrame caption title uses readable high-contrast text (not legacy #252c25)
         QDialog sampleDialog(&host);

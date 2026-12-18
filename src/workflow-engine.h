@@ -2,9 +2,14 @@
 
 #include "local-provider.h"
 #include "store.h"
+#include <atomic>
 #include <functional>
+#include <memory>
 
 namespace WorkflowEngine {
+
+using CancelFlag = std::shared_ptr<std::atomic_bool>;
+using WaveProgressCallback = std::function<void(const Object &liveRun)>;
 
 struct NodeExecution {
     bool ok = false;
@@ -65,16 +70,20 @@ Object loadTemplate(const Store &store, const QString &workflowId);
 //   - Human-in-the-loop pause points (`human_gate`)
 Object startRun(Store &store, const QString &projectId, const Object &workflow, const Object &inputs = {},
                 const QString &preferredDeployment = {}, const NodeExecutor &executor = {},
-                const QcEvaluator &qcEval = {}, const QString &qualityTier = QStringLiteral("final"));
+                const QcEvaluator &qcEval = {}, const QString &qualityTier = QStringLiteral("final"),
+                const CancelFlag &cancel = {}, const WaveProgressCallback &onWave = {});
 
 Object resumeRun(Store &store, const QString &runId, const NodeExecutor &executor = {},
-                 const QcEvaluator &qcEval = {});
+                 const QcEvaluator &qcEval = {}, const CancelFlag &cancel = {},
+                 const WaveProgressCallback &onWave = {});
 
 Object approveGate(Store &store, const QString &runId, const QString &nodeId, const QString &note = {},
-                   const NodeExecutor &executor = {}, const QcEvaluator &qcEval = {});
+                   const NodeExecutor &executor = {}, const QcEvaluator &qcEval = {},
+                   const CancelFlag &cancel = {}, const WaveProgressCallback &onWave = {});
 
 Object rerunNode(Store &store, const QString &runId, const QString &nodeId, bool bypassCache = true,
-                 const NodeExecutor &executor = {}, const QcEvaluator &qcEval = {});
+                 const NodeExecutor &executor = {}, const QcEvaluator &qcEval = {},
+                 const CancelFlag &cancel = {}, const WaveProgressCallback &onWave = {});
 
 Object loadRun(const Store &store, const QString &runId);
 Array listRuns(const Store &store, const QString &projectId = {});

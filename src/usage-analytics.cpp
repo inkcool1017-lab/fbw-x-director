@@ -336,6 +336,74 @@ QString toCsv(const Object &report) {
     return QString(QChar(0xFEFF)) + lines.join("\r\n") + "\r\n";
 }
 
+Object budgetGuardrail(const Store &store) {
+    const auto saved = store.setting("budget-guardrail");
+    return Object{{"schema", "fbwx-budget-guardrail/1"},
+                  {"enabled", saved.value("enabled").toBool(false)},
+                  {"daily_cny_cap", qMax(0.0, saved.value("daily_cny_cap").toDouble(50.0))},
+                  {"project_cny_cap", qMax(0.0, saved.value("project_cny_cap").toDouble(20.0))},
+                  {"action", saved.value("action").toString("downgrade_to_local")}}; // downgrade_to_local | pause_for_approval
+}
+
+void saveBudgetGuardrail(Store &store, const Object &policy) {
+    const QString action = policy["action"].toString() == "pause_for_approval"
+                               ? QStringLiteral("pause_for_approval")
+                               : QStringLiteral("downgrade_to_local");
+    store.setSetting("budget-guardrail",
+                     Object{{"schema", "fbwx-budget-guardrail/1"},
+                            {"enabled", policy["enabled"].toBool(false)},
+                            {"daily_cny_cap", qMax(0.0, policy["daily_cny_cap"].toDouble(50.0))},
+                            {"project_cny_cap", qMax(0.0, policy["project_cny_cap"].toDouble(20.0))},
+                            {"action", action}});
+}
+
+Object checkBudgetGuardrail(Store &store, const QString &projectId, double estimatedCostCny) {
+    const auto cfg = budgetGuardrail(store);
+    if (!cfg["enabled"].toBool(false) || estimatedCostCny <= 0.0) {
+        return Object{{"allowed", true}, {"action", "allow"}, {"reason", QString()}};
+    }
+    const double projCap = cfg["project_cny_cap"].toDouble(0.0);
+    const double dailyCap = cfg["daily_cny_cap"].toDouble(0.0);
+    const QString action = cfg["action"].toString("downgrade_to_local");
+
+    if (projCap > 0.0 && !projectId.trimmed().isEmpty()) {
+        const auto projReport = summarize(store, projectId);
+        const double spent = projReport["summary"].toObject()["cost_cny"].toDouble(0.0);
+        if (spent + estimatedCostCny > projCap + 1e-6) {
+            return Object{{"allowed", false},
+                          {"action", action},
+                          {"spent_cny", spent},
+                          {"cap_cny", projCap},
+                          {"reason", QString("触发单项目预算红线（已用 ¥%1 + 预计 ¥%2 > 上限 ¥%3）")
+                                         .arg(spent, 0, 'f', 2)
+                                         .arg(estimatedCostCny, 0, 'f', 2)
+                                         .arg(projCap, 0, 'f', 2)}};
+        }
+    }
+    if (dailyCap > 0.0) {
+        const auto allReport = summarize(store, {});
+        const double todayStart = double(QDateTime(QDate::currentDate(), QTime(0, 0)).toSecsSinceEpoch());
+        double todaySpent = 0.0;
+        for (const auto &entry : allReport["ledger"].toArray()) {
+            const auto row = entry.toObject();
+            if (row["created"].toDouble(0.0) >= todayStart && row["unit"].toString("CNY") != "USD") {
+                todaySpent += row["cost"].toDouble(0.0);
+            }
+        }
+        if (todaySpent + estimatedCostCny > dailyCap + 1e-6) {
+            return Object{{"allowed", false},
+                          {"action", action},
+                          {"spent_cny", todaySpent},
+                          {"cap_cny", dailyCap},
+                          {"reason", QString("触发工作室单日预算红线（今日已用 ¥%1 + 预计 ¥%2 > 上限 ¥%3）")
+                                         .arg(todaySpent, 0, 'f', 2)
+                                         .arg(estimatedCostCny, 0, 'f', 2)
+                                         .arg(dailyCap, 0, 'f', 2)}};
+        }
+    }
+    return Object{{"allowed", true}, {"action", "allow"}, {"reason", QString()}};
+}
+
 Array runTests() {
     Array checks;
     auto test = [&](const QString &name, const std::function<void()> &run) {
@@ -390,6 +458,15 @@ Array runTests() {
         needLocal(report["topology"].toObject()["online"].toInt() == 2, "拓扑分布统计错误");
         const auto csv = toCsv(report);
         needLocal(csv.contains("商业广告片 A") && csv.contains("成本统计测试流"), "CSV 导出内容不完整");
+
+        // Verify Budget Guardrail triggers cleanly when project cap is exceeded
+        saveBudgetGuardrail(store, Object{{"enabled", true},
+                                          {"project_cny_cap", 5.0},
+                                          {"daily_cny_cap", 100.0},
+                                          {"action", "downgrade_to_local"}});
+        const auto guard = checkBudgetGuardrail(store, pid, 0.05);
+        needLocal(!guard["allowed"].toBool() && guard["action"].toString() == "downgrade_to_local",
+                  "超预算红线未触发自动降级保护");
     });
 
     return checks;

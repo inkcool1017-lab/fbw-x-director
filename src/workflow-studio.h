@@ -19,9 +19,12 @@ class WorkflowStudio final : public QWidget {
     Store &store_;
     QString projectId_;
     Array templates_;
+    Object editableWorkflow_;
     Object activeRun_;
     QString selectedNodeId_;
     QString activeArtifactPath_;
+    WorkflowEngine::CancelFlag cancelFlag_;
+    bool isRunning_ = false;
 
     QListWidget *templateList_ = nullptr;
     QLabel *templateDesc_ = nullptr;
@@ -37,7 +40,8 @@ class WorkflowStudio final : public QWidget {
     QPushButton *listModeBtn_ = nullptr;
     QPushButton *fitGraphBtn_ = nullptr;
 
-    // Right Inspector visual summary + JSON
+    // Right Inspector Tabs: Overview + Visual Node Editor + JSON
+    QTabWidget *inspectorTabs_ = nullptr;
     QLabel *inspTitle_ = nullptr;
     QLabel *inspBadges_ = nullptr;
     QProgressBar *hardQcBar_ = nullptr;
@@ -47,8 +51,18 @@ class WorkflowStudio final : public QWidget {
     QPushButton *openOutputBtn_ = nullptr;
     QPlainTextEdit *nodeInspector_ = nullptr;
 
+    // Visual Node Editor controls
+    QLineEdit *editTitle_ = nullptr;
+    QComboBox *editType_ = nullptr;
+    QComboBox *editDeploy_ = nullptr;
+    QDoubleSpinBox *editMinQc_ = nullptr;
+    QCheckBox *editCache_ = nullptr;
+    QLineEdit *editDeps_ = nullptr;
+    QPlainTextEdit *editPrompt_ = nullptr;
+
     QLabel *runMetrics_ = nullptr;
     QPushButton *runBtn_ = nullptr;
+    QPushButton *stopBtn_ = nullptr;
     QPushButton *approveBtn_ = nullptr;
     QPushButton *rerunBtn_ = nullptr;
 
@@ -57,6 +71,12 @@ class WorkflowStudio final : public QWidget {
     void renderActiveRun();
     void rebuildDagVisuals(const Object &workflow, const Object &nodeStates, const Object &nodeOutputs);
     void selectNode(const QString &nodeId, bool syncList = true);
+    void applyNodeEdits();
+    void addNewNode();
+    void deleteSelectedNode();
+    void saveAsCustomTemplate();
+    void insertStyleDna();
+    void setRunningState(bool running);
     void startSelectedWorkflow();
     void approveSelectedNode();
     void rerunSelectedNode();

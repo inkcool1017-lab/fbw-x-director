@@ -1465,8 +1465,8 @@ void Window::buildWorkspace() {
                        dialog.exec();
                        renderRail();
                    });
-    addPlatformNav("行业 Pack 与团队", "team", "workspaceTeamCenter",
-                   "管理行业 Pack、导出/导入零私钥团队配置包与查看效能看板", [this] {
+    addPlatformNav("生态、记忆与团队", "team", "workspaceTeamCenter",
+                   "管理行业 Pack、跨项目风格 DNA 记忆库、原生 MCP 工具总线与零私钥团队同步", [this] {
                        TeamCenterDialog dialog(store_, appRoot_, project_["id"].toString(), this);
                        dialog.exec();
                    });
@@ -2493,14 +2493,15 @@ void Window::renderDirection() {
     familyPicker->setCurrentIndex(qMax(0, familyPicker->findData(selection["family"].toString())));
     connect(familyPicker, &QComboBox::currentIndexChanged, this, &Window::refreshVideoModelControls);
     auto modelStatus = label(selection["status"] == "selected"
-        ? "已记录制作模型，后续设计与输入编译沿用对应规则。切换后需复核受影响的设计和请求。"
-        : "在导演设计前确定制作模型。原稿导入与事实解析可以先进行。", "muted");
+        ? "● 已锁定制作模型（切换后需复核受影响分镜）"
+        : "○ 请先选定制作模型（原稿导入可先行）", "muted");
     modelStatus->setObjectName("videoModelStatus");
+    modelStatus->setStyleSheet("color:#959BB0;font-size:11px;font-weight:500;");
     auto chooseModel = button("采用此模型", [this, familyPicker, routePicker, modelStatus] {
         if (familyPicker->currentData().toString().isEmpty()) throw Failure("请选择制作模型");
         project_ = ModelSelection::choose(store_, s(project_, "id"), project_["revision"].toInt(),
             familyPicker->currentData().toString(), routePicker->currentData().toString(), {{"actor", "user_interface"}});
-        modelStatus->setText("制作模型已保存。后续设计、分镜与输入编译将使用当前选择。");
+        modelStatus->setText("● 制作模型已保存，后续设计与分镜编译将沿用当前选择。");
         if (!dirty_) refresh(true);
     }, true);
     chooseModel->setObjectName("chooseVideoModel");
@@ -2521,9 +2522,10 @@ void Window::renderDirection() {
     auto inputStatus = label(store_.storyboardImagesPaused()
         ? inputMode.value("message").toString()
         : inputMode.value("mode") == "prompt_only"
-        ? "已由用户选择提示词控制。视频沿文字摄影、动作与空间设计执行，资产、设计和实片审查继续核对。"
-        : "当前采用图文分镜流程。分镜控制方式由用户在此确认。", "muted");
+        ? "● 当前：提示词控制模式（沿文字摄影与动作设计直接排产）"
+        : "● 当前：图文分镜模式", "muted");
     inputStatus->setObjectName("storyboardControlStatus");
+    inputStatus->setStyleSheet("color:#959BB0;font-size:11px;font-weight:500;");
     auto confirmInputMode = button("确认分镜控制", [this, storyboardMode, inputStatus] {
         const auto mode = storyboardMode->currentData().toString();
         const auto revision = project_.value("revision").toInt(); const auto pid = project_.value("id").toString();
