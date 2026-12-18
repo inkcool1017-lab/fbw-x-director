@@ -21,7 +21,19 @@
 
 FBW-X OS is not another chat wrapper or single-purpose cloud generator.
 
-Built in **native C++20 / Qt 6.8**, it is a **local-first, tri-topology hybrid compute, auditable, self-evolving general multimodal Agent OS**. **Director** (film & short-drama production) is its flagship vertical pack, while its 2D DAG engine, native MCP tool bus, and pluggable Pack system serve film studios, commercial visual design, R&D, and enterprise teams in real production environments.
+Built in **native C++20 / Qt 6.8**, it is a **local-first, tri-topology hybrid compute, auditable, self-evolving company-wide multimodal Agent OS**. We intentionally stress-tested the core OS on the hardest multimodal pipeline — **Director (end-to-end AIGC video production)** — so the exact same **DAG engine, dual-layer QC, preference DNA, native MCP bus, and budget guardrails** seamlessly power **Product, AIGC Design, Video, Marketing/PR, and Operations** across an entire organization.
+
+---
+
+## Beyond a Director Workbench: One OS Across 5 Company Roles
+
+| Department / Role | Repetitive Bottleneck | Shared FBW-X OS v0.25.0 Capabilities |
+|---|---|---|
+| **Product** | Turning PRDs & competitor briefs into consistent positioning specs | `llm_step` + Research Pack: structured selling-point extraction as single source of truth |
+| **AIGC Design** | Batch key-visuals, multi-ratio adaptation, manual bad-frame filtering | Design Pack + local ComfyUI/H3 drafts + Pixel/VLM QC + Studio Style DNA |
+| **Video (Flagship)** | Copy-pasting across 5+ tools, burning cloud budget on drafts, full reruns for 2s fixes | Director Pack + Tri-Mode Compute + Wave Parallelism + FFmpeg Rough-Cut + **Timecode Surgical Patch** |
+| **Marketing / PR** | Manually rewriting one launch into multi-platform posts, scripts & A/B ad variants | **Text-to-DAG parallel branches** deriving multi-channel assets from one brief + Preference Loop |
+| **Operations** | Manual spreadsheet updates, opaque API spend, risky API-key sharing | **Native MCP Bus (stdio/http)** syncing internal trackers + Hard Budget Guardrails + Zero-Secret Team Bundles |
 
 ---
 
