@@ -32,7 +32,11 @@ struct EndpointSpec {
 QList<EndpointSpec> defaultLocalSpecs();
 EndpointSpec remoteServerSpec(const QString &baseUrl, const QString &kind = {}, const QString &bearerToken = {});
 
-// Scans local GPU/toolchain + local engines + optional remote/cloud server URLs.
+// Zero-config UDP broadcast discovery for LAN FBW-X Studio GPU Workers (port 18901).
+// Returns empty list automatically in offline self-test mode unless targetHost is loopback.
+Array discoverLanWorkers(int timeoutMs = 450, quint16 port = 18901, const QString &targetHost = {});
+
+// Scans local GPU/toolchain + local engines + LAN GPU workers + optional remote/cloud server URLs.
 Object scan(const QStringList &extraRemoteUrls = {}, const ProbeTransport &transport = {},
             const HardwareProbe &hardwareProbe = {}, int timeoutMs = 1500);
 

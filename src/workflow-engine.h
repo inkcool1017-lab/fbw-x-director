@@ -85,6 +85,14 @@ Object rerunNode(Store &store, const QString &runId, const QString &nodeId, bool
                  const NodeExecutor &executor = {}, const QcEvaluator &qcEval = {},
                  const CancelFlag &cancel = {}, const WaveProgressCallback &onWave = {});
 
+// Natural-language Text-to-DAG compiler (invokes live LLM when configured, with deterministic instant fallback).
+Object compileNaturalLanguageWorkflow(Store &store, const QString &instruction, const Object &baseWorkflow = {});
+
+// Timecode-to-Node surgical patch: maps a review timecode back to its upstream DAG node, injects feedback, and reruns only impacted subgraph.
+Object patchNodeByTimecode(Store &store, const QString &runId, double timecodeSec, const QString &feedbackNote,
+                           const NodeExecutor &executor = {}, const QcEvaluator &qcEval = {},
+                           const CancelFlag &cancel = {}, const WaveProgressCallback &onWave = {});
+
 Object loadRun(const Store &store, const QString &runId);
 Array listRuns(const Store &store, const QString &projectId = {});
 

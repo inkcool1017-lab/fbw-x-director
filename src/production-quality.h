@@ -39,6 +39,22 @@ QString generateSrt(const Array &cues);
 // Builds an FFmpeg filter_complex graph supporting dialogue priority, auto-ducked BGM, SFX mixing, and -14 LUFS loudnorm.
 Object buildAudioMixFilter(bool hasDialogue, bool hasBgm, bool hasSfx, double bgmVolume = 0.35, double sfxVolume = 0.85);
 
+// Real pixel-level image inspection (resolution, black-frame ratio, flat/corrupt frame variance).
+Object analyzeImagePixels(const QString &imagePath);
+
+// Live VLM visual consistency audit (OpenAI Vision base64 payload; safely no-ops in offline test mode).
+Object invokeLiveVlmQc(Store &store, const Object &node, const QString &imagePath, const Object &anchorContext = {});
+
+// Assembles real playable H.264 MP4 from workflow media clips via FFmpeg and produces timecode->node_id lineage map.
+Object assemblePlayableMp4(const QString &ffmpegPath, const Array &clips, const QString &audioPath,
+                           const QString &outputMp4Path, int width = 1280, int height = 720);
+
+// Parses "4.5", "4.5s", "00:08.4", or "01:12.5" to seconds; returns -1 on invalid input.
+double parseTimecodeSeconds(const QString &raw);
+
+// Reverse-maps any review timecode on the assembled rough-cut back to its exact upstream DAG node_id.
+Object locateNodeByTimecode(const Object &assemblyManifest, double timecodeSec);
+
 Array runTests();
 
 } // namespace ProductionQuality

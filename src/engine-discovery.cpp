@@ -1,5 +1,6 @@
 #include "engine-discovery.h"
 
+#include "access.h"
 #include "h3-workbench.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -8,12 +9,15 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QtNetwork/QHostAddress>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
+#include <QtNetwork/QUdpSocket>
 
 namespace EngineDiscovery {
 namespace {
@@ -125,6 +129,14 @@ QStringList parseModelsFromResponse(const QString &kind, const QByteArray &body)
             const auto name = entry.toObject()["name"].toString().trimmed();
             if (!name.isEmpty()) models.append(name);
         }
+    } else if (kind == "fbwx-worker") {
+        const auto engines = root["engines"].toObject();
+        for (auto it = engines.begin(); it != engines.end(); ++it) {
+            if (it.value().toBool()) models.append("worker:" + it.key());
+        }
+        if (models.isEmpty() && !root["node_name"].toString().isEmpty()) {
+            models.append("worker:" + root["node_name"].toString());
+        }
     }
     return models;
 }
@@ -144,6 +156,7 @@ QString inferKindFromUrl(const QUrl &url) {
     if (port == 1234) return QStringLiteral("lmstudio");
     if (port == 8188) return QStringLiteral("comfyui");
     if (port == 17860) return QStringLiteral("tela");
+    if (port == 18900) return QStringLiteral("fbwx-worker");
     return QStringLiteral("openai_server");
 }
 
@@ -250,6 +263,12 @@ EndpointSpec remoteServerSpec(const QString &rawUrl, const QString &kindHint, co
         spec.protocol = "tela";
         spec.output = "video";
         spec.probePath = "/";
+    } else if (kind == "fbwx-worker") {
+        spec.id = "srv-worker-" + slug;
+        spec.name = "局域网 GPU 集群节点 · " + url.host();
+        spec.protocol = "openai-chat";
+        spec.output = "chat";
+        spec.probePath = "/api/v1/metrics";
     } else {
         spec.id = "srv-llm-" + slug;
         spec.name = "私有/云端 LLM 网关 · " + url.host();
@@ -260,15 +279,92 @@ EndpointSpec remoteServerSpec(const QString &rawUrl, const QString &kindHint, co
     return spec;
 }
 
+Array discoverLanWorkers(int timeoutMs, quint16 port, const QString &targetHost) {
+    Array workers;
+    const bool isLoopbackTarget = (targetHost == "127.0.0.1" || targetHost == "localhost" || targetHost == "::1");
+    if (Access::offlineTest() && !isLoopbackTarget) {
+        return workers;
+    }
+
+    QUdpSocket sock;
+    const QHostAddress bindAddr = isLoopbackTarget ? QHostAddress::LocalHost : QHostAddress::AnyIPv4;
+    if (!sock.bind(bindAddr, 0, QUdpSocket::ShareAddress)) {
+        return workers;
+    }
+
+    const QHostAddress destAddr =
+        targetHost.trimmed().isEmpty() ? QHostAddress::Broadcast : QHostAddress(targetHost.trimmed());
+    QElapsedTimer clock;
+    clock.start();
+    sock.writeDatagram(QByteArrayLiteral("FBWX-DISCOVER-V1"), destAddr, port);
+
+    QSet<QString> seen;
+    QEventLoop loop;
+    QTimer timer;
+    timer.setSingleShot(true);
+    QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&sock, &QUdpSocket::readyRead, &loop, [&] {
+        while (sock.hasPendingDatagrams()) {
+            QByteArray payload;
+            payload.resize(int(sock.pendingDatagramSize()));
+            QHostAddress sender;
+            quint16 senderPort = 0;
+            sock.readDatagram(payload.data(), payload.size(), &sender, &senderPort);
+            const auto doc = QJsonDocument::fromJson(payload);
+            if (!doc.isObject()) continue;
+            const auto obj = doc.object();
+            if (obj["schema"].toString() != "fbwx-worker-beacon/1") continue;
+            const int httpPort = obj["port"].toInt(18900);
+            QString ip = sender.toString();
+            if (ip.startsWith("::ffff:")) ip = ip.mid(7);
+            if (ip.isEmpty()) ip = "127.0.0.1";
+            const QString key = QString("%1:%2").arg(ip).arg(httpPort);
+            if (seen.contains(key)) continue;
+            seen.insert(key);
+            workers.append(Object{{"node_name", obj["node_name"].toString(key)},
+                                  {"host", ip},
+                                  {"port", httpPort},
+                                  {"base_url", QString("http://%1:%2").arg(ip).arg(httpPort)},
+                                  {"version", obj["version"].toString("0.25.0")},
+                                  {"queue_depth", obj["queue_depth"].toInt(0)},
+                                  {"gpu", obj["gpu"].toObject()},
+                                  {"latency_ms", double(clock.nsecsElapsed()) / 1e6}});
+        }
+    });
+    timer.start(qBound(80, timeoutMs, 3000));
+    loop.exec();
+    return workers;
+}
+
 Object scan(const QStringList &extraRemoteUrls, const ProbeTransport &transport, const HardwareProbe &hardwareProbe,
             int timeoutMs) {
     const auto probeFn = transport ? transport : ProbeTransport(defaultHttpProbe);
     const auto hwFn = hardwareProbe ? hardwareProbe : HardwareProbe(defaultHardwareProbe);
 
     QList<EndpointSpec> specs = defaultLocalSpecs();
+    QSet<QString> seenUrls;
+    for (const auto &s : specs) seenUrls.insert(s.baseUrl);
     for (const auto &raw : extraRemoteUrls) {
         if (raw.trimmed().isEmpty()) continue;
-        specs.append(remoteServerSpec(raw));
+        const auto s = remoteServerSpec(raw);
+        if (!seenUrls.contains(s.baseUrl)) {
+            seenUrls.insert(s.baseUrl);
+            specs.append(s);
+        }
+    }
+    Array lanWorkers;
+    if (!transport && !Access::offlineTest()) {
+        lanWorkers = discoverLanWorkers(350);
+        for (const auto &v : lanWorkers) {
+            const auto w = v.toObject();
+            const QString baseUrl = w["base_url"].toString();
+            if (baseUrl.isEmpty() || seenUrls.contains(baseUrl)) continue;
+            seenUrls.insert(baseUrl);
+            auto spec = remoteServerSpec(baseUrl, "fbwx-worker");
+            const QString nodeName = w["node_name"].toString();
+            if (!nodeName.isEmpty()) spec.name = "LAN GPU 集群 · " + nodeName;
+            specs.append(spec);
+        }
     }
 
     const Object hardware = hwFn();
@@ -297,6 +393,7 @@ Object scan(const QStringList &extraRemoteUrls, const ProbeTransport &transport,
                   {"scanned_at", nowSeconds()},
                   {"hardware", hardware},
                   {"services", services},
+                  {"lan_workers", lanWorkers},
                   {"recommendation", evaluateRecommendation(hardware, services)}};
 }
 
@@ -500,6 +597,38 @@ Array runTests() {
              "同源远程 Tela 页面被误拦");
         need(!H3Workbench::isAllowedOrigin(QUrl("https://evil.example/"), QUrl("http://192.168.1.50:17860/")),
              "跨源页面未被拦截");
+    });
+
+    test("局域网 GPU 集群 UDP 零配置自动发现（Loopback 实测 + 离线广播隔离）", [&] {
+        QUdpSocket responder;
+        need(responder.bind(QHostAddress::LocalHost, 0), "无法绑定本地 UDP 模拟节点");
+        const quint16 mockPort = responder.localPort();
+        QObject::connect(&responder, &QUdpSocket::readyRead, &responder, [&] {
+            while (responder.hasPendingDatagrams()) {
+                QByteArray req;
+                req.resize(int(responder.pendingDatagramSize()));
+                QHostAddress from;
+                quint16 fromPort = 0;
+                responder.readDatagram(req.data(), req.size(), &from, &fromPort);
+                if (req.startsWith("FBWX-DISCOVER")) {
+                    const Object reply{
+                        {"schema", "fbwx-worker-beacon/1"},
+                        {"node_name", "studio-rtx4090-node-01"},
+                        {"port", 18900},
+                        {"version", "0.25.0"},
+                        {"queue_depth", 1},
+                        {"gpu", Object{{"available", true},
+                                       {"gpus", Array{Object{{"name", "RTX 4090"}, {"vram_free_mb", 21500}}}}}}};
+                    responder.writeDatagram(json(reply, false), from, fromPort);
+                }
+            }
+        });
+        const auto found = discoverLanWorkers(350, mockPort, "127.0.0.1");
+        need(found.size() == 1, "UDP 零配置发现未收到本地模拟 Worker 响应");
+        const auto node = found.first().toObject();
+        need(node["node_name"].toString() == "studio-rtx4090-node-01", "发现节点名称不匹配");
+        need(node["base_url"].toString() == "http://127.0.0.1:18900", "发现节点地址错误");
+        need(node["gpu"].toObject()["available"].toBool(), "未透传 GPU 显存信息");
     });
 
     return checks;

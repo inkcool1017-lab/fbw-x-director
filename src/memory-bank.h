@@ -19,6 +19,13 @@ Array search(const Store &store, const QString &query = {}, const QString &categ
 // Automatically extracts high-QC (>= 0.85) winning prompts & model combinations from a workflow run.
 int captureFromRun(Store &store, const Object &run);
 
+// Closed-loop preference learning (Chosen = positive Style DNA, Rejected = negative avoidance rule).
+Object recordPreference(Store &store, bool accepted, const QString &title, const QString &prompt,
+                        const QString &reason = {}, const QString &pack = QStringLiteral("director"));
+
+// Compiles a raw prompt with studio-learned positive Style DNA & negative avoidance constraints.
+Object compilePromptWithPreferences(const Store &store, const QString &basePrompt, const QString &pack = {});
+
 Array runTests();
 
 } // namespace MemoryBank

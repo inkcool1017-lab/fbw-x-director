@@ -1,5 +1,5 @@
 ﻿cmake_minimum_required(VERSION 3.24)
-project(FBWDirector VERSION 0.20.0 LANGUAGES CXX)
+project(FBWDirector VERSION 0.25.0 LANGUAGES CXX)
 set(FBWX_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/branding/app-icon.ico")
 configure_file(app-version.h.in "${CMAKE_CURRENT_BINARY_DIR}/app-version.h" @ONLY)
 set(FBWX_RESOURCE_DESCRIPTION "FBW-X Director")

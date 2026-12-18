@@ -1,8 +1,16 @@
 #include "production-quality.h"
 
+#include "access.h"
+#include "engine.h"
+#include "local-provider.h"
+#include <QBuffer>
+#include <QDir>
 #include <QFileInfo>
+#include <QImage>
 #include <QImageReader>
+#include <QProcess>
 #include <QRegularExpression>
+#include <QTemporaryDir>
 #include <algorithm>
 #include <cmath>
 
@@ -246,12 +254,20 @@ DualQcResult evaluateDualLayerQc(const Object &node, const Object &output, const
             r.hardIssues.append("产出媒体文件不存在或为空：" + fi.fileName());
             repairHints.append("确保媒体生成并完整写入磁盘");
             hardPenalty += 0.70;
-        } else if (actualWidth <= 0 || actualHeight <= 0) {
-            QImageReader reader(filePath);
-            const QSize imgSize = reader.size();
-            if (imgSize.isValid()) {
-                actualWidth = imgSize.width();
-                actualHeight = imgSize.height();
+        } else {
+            const Object pxStats = analyzeImagePixels(filePath);
+            if (pxStats["valid"].toBool()) {
+                if (actualWidth <= 0) actualWidth = pxStats["width"].toInt(0);
+                if (actualHeight <= 0) actualHeight = pxStats["height"].toInt(0);
+                if (pxStats["black_ratio"].toDouble(0.0) > 0.88) {
+                    r.hardIssues.append("像素检测发现全黑画面");
+                    repairHints.append("避免纯黑输出，增强主体光照与画面层次");
+                    hardPenalty += 0.65;
+                } else if (pxStats["luma_stddev"].toDouble(99.0) < 1.5) {
+                    r.hardIssues.append("像素检测发现纯色/损坏无内容画面");
+                    repairHints.append("生成包含完整构图与细节纹理的有效画面");
+                    hardPenalty += 0.55;
+                }
             }
         }
     }
@@ -353,6 +369,215 @@ DualQcResult evaluateDualLayerQc(const Object &node, const Object &output, const
     return r;
 }
 
+Object analyzeImagePixels(const QString &imagePath) {
+    QImage img(imagePath);
+    if (img.isNull()) {
+        return Object{{"valid", false}};
+    }
+    const QImage scaled = (img.width() > 256 || img.height() > 256)
+                              ? img.scaled(256, 256, Qt::KeepAspectRatio, Qt::FastTransformation)
+                              : img;
+    const QImage rgb = scaled.convertToFormat(QImage::Format_RGB888);
+    const int w = rgb.width();
+    const int h = rgb.height();
+    const int total = qMax(1, w * h);
+    int blackPixels = 0;
+    double sum = 0.0;
+    double sumSq = 0.0;
+    for (int y = 0; y < h; ++y) {
+        const uchar *line = rgb.constScanLine(y);
+        for (int x = 0; x < w; ++x) {
+            const double lum = 0.299 * line[x * 3] + 0.587 * line[x * 3 + 1] + 0.114 * line[x * 3 + 2];
+            if (lum < 12.0) ++blackPixels;
+            sum += lum;
+            sumSq += lum * lum;
+        }
+    }
+    const double mean = sum / double(total);
+    const double variance = qMax(0.0, sumSq / double(total) - mean * mean);
+    return Object{{"valid", true},
+                  {"width", img.width()},
+                  {"height", img.height()},
+                  {"black_ratio", double(blackPixels) / double(total)},
+                  {"mean_luminance", mean},
+                  {"luma_stddev", std::sqrt(variance)}};
+}
+
+Object invokeLiveVlmQc(Store &store, const Object &node, const QString &imagePath, const Object &anchorContext) {
+    if (Access::offlineTest() || imagePath.trimmed().isEmpty() || !QFileInfo::exists(imagePath)) {
+        return {};
+    }
+    const auto chain = LocalProviders::routeChain(store, "chat");
+    if (chain.isEmpty()) return {};
+    const auto &provider = chain.first();
+    const QString key = LocalProviders::key(store, provider.id).trimmed();
+    if (LocalProviders::requiresKey(provider) && key.isEmpty()) return {};
+
+    QImage img(imagePath);
+    if (img.isNull()) return {};
+    const QImage thumb = img.scaled(640, 640, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    QByteArray jpg;
+    QBuffer buf(&jpg);
+    buf.open(QIODevice::WriteOnly);
+    thumb.save(&buf, "JPEG", 82);
+
+    QUrl url(provider.baseUrl.trimmed());
+    QString path = url.path();
+    while (path.endsWith('/')) path.chop(1);
+    if (!path.endsWith("/chat/completions")) {
+        if (path.endsWith("/v1")) url.setPath(path + "/chat/completions");
+        else url.setPath(path + "/v1/chat/completions");
+    }
+    const QString sys = "你是影视质检专家。请严格返回 JSON: {\"score\":0~1,\"issues\":[],\"repair_hint\":\"\"}。检查人脸/手部畸变、黑帧、与角色服装锚点一致性。";
+    const QString usr = QString("节点:%1\n锚点:%2")
+                            .arg(node["title"].toString(), anchorContext["prompt_suffix"].toString("无"));
+    const Object imgUrl{{"url", "data:image/jpeg;base64," + QString::fromLatin1(jpg.toBase64())}};
+    const Object userMsg{
+        {"role", "user"},
+        {"content", Array{Object{{"type", "text"}, {"text", usr}}, Object{{"type", "image_url"}, {"image_url", imgUrl}}}}};
+    const QByteArray body = json(Object{
+        {"model", provider.model},
+        {"messages", Array{Object{{"role", "system"}, {"content", sys}}, userMsg}}});
+    try {
+        const auto raw = httpRequest(url, body, key.toUtf8(), {});
+        const auto doc = QJsonDocument::fromJson(raw).object();
+        const QString text = doc["choices"].toArray().first().toObject()["message"].toObject()["content"].toString();
+        const int sIdx = text.indexOf('{');
+        const int eIdx = text.lastIndexOf('}');
+        if (sIdx >= 0 && eIdx > sIdx) {
+            return QJsonDocument::fromJson(text.mid(sIdx, eIdx - sIdx + 1).toUtf8()).object();
+        }
+    } catch (...) {
+    }
+    return {};
+}
+
+double parseTimecodeSeconds(const QString &raw) {
+    QString s = raw.trimmed().toLower();
+    if (s.endsWith('s')) s.chop(1);
+    s = s.trimmed();
+    if (s.isEmpty()) return -1.0;
+    if (!s.contains(':')) {
+        bool ok = false;
+        const double val = s.toDouble(&ok);
+        return (ok && std::isfinite(val) && val >= 0.0) ? val : -1.0;
+    }
+    const auto parts = s.split(':');
+    if (parts.size() < 2 || parts.size() > 3) return -1.0;
+    double total = 0.0;
+    for (int i = 0; i < parts.size(); ++i) {
+        bool ok = false;
+        const double v = parts[i].toDouble(&ok);
+        if (!ok || !std::isfinite(v) || v < 0.0) return -1.0;
+        total = total * 60.0 + v;
+    }
+    return total;
+}
+
+Object assemblePlayableMp4(const QString &ffmpegPath, const Array &clips, const QString &audioPath,
+                           const QString &outputMp4Path, int width, int height) {
+    Array lineage;
+    double cursor = 0.0;
+    QStringList realFiles;
+    QList<double> realDurations;
+    QList<bool> realIsImage;
+
+    for (const auto &entry : clips) {
+        const auto c = entry.toObject();
+        const double dur = qMax(0.5, c["duration"].toDouble(3.0));
+        const QString fp = c["file_path"].toString().trimmed();
+        lineage.append(Object{{"node_id", c["node_id"].toString()},
+                              {"title", c["title"].toString()},
+                              {"prompt", c["prompt"].toString()},
+                              {"file_path", fp},
+                              {"start", cursor},
+                              {"end", cursor + dur},
+                              {"duration", dur}});
+        cursor += dur;
+        if (!fp.isEmpty() && QFileInfo::exists(fp)) {
+            const QString ext = QFileInfo(fp).suffix().toLower();
+            realFiles.append(fp);
+            realDurations.append(dur);
+            realIsImage.append(QStringList{"png", "jpg", "jpeg", "webp", "bmp"}.contains(ext));
+        }
+    }
+
+    bool ffmpegUsed = false;
+    QString ffmpegError;
+    const bool hasFfmpeg = !ffmpegPath.trimmed().isEmpty() && QFileInfo::exists(ffmpegPath);
+    if (hasFfmpeg && !realFiles.isEmpty() && !outputMp4Path.trimmed().isEmpty()) {
+        QDir().mkpath(QFileInfo(outputMp4Path).absolutePath());
+        QStringList args{"-y"};
+        QStringList filterSteps;
+        QStringList concatInputs;
+        for (int i = 0; i < realFiles.size(); ++i) {
+            if (realIsImage[i]) {
+                args << "-loop" << "1" << "-t" << QString::number(realDurations[i], 'f', 2) << "-i" << realFiles[i];
+            } else {
+                args << "-i" << realFiles[i];
+            }
+            filterSteps << QString("[%1:v]scale=%2:%3:force_original_aspect_ratio=decrease,"
+                                   "pad=%2:%3:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=24,format=yuv420p[v%1]")
+                               .arg(i)
+                               .arg(width)
+                               .arg(height);
+            concatInputs << QString("[v%1]").arg(i);
+        }
+        const bool hasAudio = !audioPath.trimmed().isEmpty() && QFileInfo::exists(audioPath);
+        if (hasAudio) {
+            args << "-i" << audioPath;
+        } else {
+            args << "-f" << "lavfi" << "-t" << QString::number(qMax(1.0, cursor), 'f', 2)
+                 << "-i" << "anullsrc=channel_layout=stereo:sample_rate=48000";
+        }
+        const int audioInputIdx = int(realFiles.size());
+        filterSteps << QString("%1concat=n=%2:v=1:a=0[vout]").arg(concatInputs.join(""), QString::number(realFiles.size()));
+        args << "-filter_complex" << filterSteps.join(";")
+             << "-map" << "[vout]"
+             << "-map" << QString("%1:a").arg(audioInputIdx)
+             << "-c:v" << "libx264" << "-preset" << "ultrafast" << "-pix_fmt" << "yuv420p"
+             << "-c:a" << "aac" << "-shortest" << outputMp4Path;
+
+        QProcess ff;
+        ff.start(ffmpegPath, args);
+        if (ff.waitForFinished(45000) && ff.exitCode() == 0 && QFileInfo::exists(outputMp4Path) &&
+            QFileInfo(outputMp4Path).size() > 0) {
+            ffmpegUsed = true;
+        } else {
+            ffmpegError = QString::fromUtf8(ff.readAllStandardError()).right(240);
+        }
+    }
+
+    return Object{{"schema", "fbwx-rough-cut/1"},
+                  {"assembled", true},
+                  {"ffmpeg_used", ffmpegUsed},
+                  {"ffmpeg_error", ffmpegError},
+                  {"output_mp4", ffmpegUsed ? outputMp4Path : QString()},
+                  {"total_duration", cursor},
+                  {"clip_count", lineage.size()},
+                  {"timeline_lineage", lineage},
+                  {"manifest_digest", digest(lineage)}};
+}
+
+Object locateNodeByTimecode(const Object &assemblyManifest, double timecodeSec) {
+    if (timecodeSec < 0.0) return Object{{"found", false}};
+    for (const auto &v : assemblyManifest["timeline_lineage"].toArray()) {
+        const auto seg = v.toObject();
+        const double st = seg["start"].toDouble(0.0);
+        const double en = seg["end"].toDouble(0.0);
+        if (timecodeSec >= st - 1e-6 && timecodeSec <= en + 1e-6) {
+            return Object{{"found", true},
+                          {"node_id", seg["node_id"]},
+                          {"title", seg["title"]},
+                          {"prompt", seg["prompt"]},
+                          {"clip_start", st},
+                          {"clip_end", en},
+                          {"file_path", seg["file_path"]}};
+        }
+    }
+    return Object{{"found", false}};
+}
+
 Array runTests() {
     Array checks;
     auto test = [&](const QString &name, const std::function<void()> &run) {
@@ -450,6 +675,35 @@ Array runTests() {
         const auto goodVerdict = evaluateDualLayerQc(node, goodOutput, qcSpec, anchors, goodVlm);
         needLocal(goodVerdict.passed && goodVerdict.hardPassed && goodVerdict.semanticPassed && goodVerdict.score >= 0.90,
                   "高质量达标产出被误判");
+    });
+
+    test("像素级黑帧/纯色坏图自动拦截与时间码反查血缘节点定位", [&] {
+        QTemporaryDir dir;
+        const QString blackPath = QDir(dir.path()).filePath("black.png");
+        QImage black(64, 64, QImage::Format_RGB32);
+        black.fill(Qt::black);
+        needLocal(black.save(blackPath), "保存黑图测试夹具失败");
+
+        const auto badRes = evaluateDualLayerQc(Object{{"id", "n_black"}}, Object{{"file_path", blackPath}},
+                                                Object{{"min_score", 0.75}});
+        needLocal(!badRes.passed && !badRes.hardPassed && badRes.hardIssues.join("").contains("黑"),
+                  "像素级黑帧检测未拦截纯黑产出");
+
+        const QString validPath = QDir(dir.path()).filePath("scene.png");
+        QImage rich(128, 72, QImage::Format_RGB32);
+        for (int y = 0; y < 72; ++y)
+            for (int x = 0; x < 128; ++x) rich.setPixelColor(x, y, QColor((x * 2) % 255, (y * 3) % 255, 160));
+        needLocal(rich.save(validPath), "保存正常图像夹具失败");
+
+        const auto manifest = assemblePlayableMp4(
+            {},
+            Array{Object{{"node_id", "hero_assets"}, {"title", "镜1"}, {"file_path", validPath}, {"duration", 3.0}},
+                  Object{{"node_id", "video_batch"}, {"title", "镜2"}, {"file_path", validPath}, {"duration", 4.5}}},
+            {}, QDir(dir.path()).filePath("out.mp4"));
+        needLocal(std::abs(parseTimecodeSeconds("00:05.2") - 5.2) < 1e-4, "时间码解析失败");
+        const auto hit = locateNodeByTimecode(manifest, parseTimecodeSeconds("00:05.2"));
+        needLocal(hit["found"].toBool() && hit["node_id"].toString() == "video_batch",
+                  "时间码血缘反查未命中对应 DAG 节点");
     });
 
     return checks;

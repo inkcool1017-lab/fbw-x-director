@@ -1,6 +1,7 @@
 #include "workflow-studio.h"
 
 #include "memory-bank.h"
+#include "production-quality.h"
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
@@ -515,7 +516,7 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
 
     auto *title = new QLabel("FBW-X 工作流编排台", headerBar);
     title->setStyleSheet("font-family:'Segoe UI Variable Display','Microsoft YaHei UI';font-size:15px;font-weight:700;color:#FFFFFF;");
-    auto *badge = new QLabel("v0.20 · 并发 DAG · 预算熔断 · MCP", headerBar);
+    auto *badge = new QLabel("v0.25 · AI 一句话编排 · 时间码返修 · 偏好进化", headerBar);
     badge->setStyleSheet("color:#C4B5FF;font-size:11px;font-weight:600;background:rgba(139,109,255,0.16);border:1px solid rgba(139,109,255,0.34);border-radius:6px;padding:3px 9px;");
 
     auto *saveTplBtn = new QPushButton("另存为模板", headerBar);
@@ -595,28 +596,54 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     centerLayout->setContentsMargins(16, 14, 16, 14);
     centerLayout->setSpacing(9);
 
+    // ---- Glowing Text-to-DAG Natural Language Workflow Compiler Bar ----
+    auto *aiBar = new QFrame(centerPanel);
+    aiBar->setObjectName("workflowAiBar");
+    aiBar->setStyleSheet(
+        "QFrame#workflowAiBar { background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 rgba(124,92,255,0.14),stop:1 rgba(58,210,159,0.08));"
+        "border:1px solid rgba(139,109,255,0.42); border-radius:9px; }");
+    auto *aiRow = new QHBoxLayout(aiBar);
+    aiRow->setContentsMargins(10, 6, 8, 6);
+    aiRow->setSpacing(8);
+    aiPromptInput_ = new QLineEdit(aiBar);
+    aiPromptInput_->setObjectName("workflowAiPromptInput");
+    aiPromptInput_->setPlaceholderText("✨ AI 一句话编排工作流：例如「本机草稿出两版A/B对比图，人工审核后合成15秒配音成片」");
+    aiPromptInput_->setStyleSheet(
+        "QLineEdit { background:transparent; border:none; color:#F5F4F0; font-size:12px; font-weight:500; }");
+    aiCompileBtn_ = new QPushButton("✨ AI 生成 DAG", aiBar);
+    aiCompileBtn_->setObjectName("workflowAiCompileBtn");
+    aiCompileBtn_->setFixedHeight(28);
+    aiCompileBtn_->setCursor(Qt::PointingHandCursor);
+    aiCompileBtn_->setStyleSheet(
+        "QPushButton { background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #7455F2,stop:1 #9878FF);"
+        "color:#FFFFFF; border:none; border-radius:6px; padding:0 12px; font-size:12px; font-weight:700; }"
+        "QPushButton:hover { background:#876BFF; }");
+    aiRow->addWidget(aiPromptInput_, 1);
+    aiRow->addWidget(aiCompileBtn_);
+    centerLayout->addWidget(aiBar);
+
     auto *briefRow = new QHBoxLayout;
     briefRow->setSpacing(6);
-    auto *briefHeading = new QLabel("任务输入与 DAG 调度画布", centerPanel);
+    auto *briefHeading = new QLabel("任务简报", centerPanel);
     briefHeading->setObjectName("sectionTitle");
     briefRow->addWidget(briefHeading);
     briefRow->addStretch();
 
-    auto *dnaBtn = new QPushButton("✨ 插入风格 DNA", centerPanel);
+    auto *dnaBtn = new QPushButton("✨ 风格 DNA", centerPanel);
     dnaBtn->setObjectName("workflowInsertDnaBtn");
     dnaBtn->setProperty("chip", true);
-    dnaBtn->setFixedHeight(30);
+    dnaBtn->setFixedHeight(28);
     briefRow->addWidget(dnaBtn);
 
     tierPicker_ = new QComboBox(centerPanel);
     tierPicker_->setObjectName("workflowTierPicker");
-    tierPicker_->setFixedHeight(30);
+    tierPicker_->setFixedHeight(28);
     tierPicker_->addItem("终稿档（全质量）", "final");
     tierPicker_->addItem("草稿档（优先本机）", "draft");
     briefRow->addWidget(tierPicker_);
 
     topologyPicker_ = new QComboBox(centerPanel);
-    topologyPicker_->setFixedHeight(30);
+    topologyPicker_->setFixedHeight(28);
     topologyPicker_->addItem("自动混合路由", "");
     topologyPicker_->addItem("优先在线 API", "online");
     topologyPicker_->addItem("优先本机引擎", "local");
@@ -625,29 +652,34 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     centerLayout->addLayout(briefRow);
 
     briefInput_ = new QPlainTextEdit(centerPanel);
-    briefInput_->setPlaceholderText("输入本次创作或批量任务需求（或点击右上角「✨ 插入风格 DNA」一键复用工作室高分视觉配方）");
-    briefInput_->setMaximumHeight(60);
+    briefInput_->setPlaceholderText("输入本次创作或批量任务需求（启动时自动叠加「👍 采纳 / 👎 避坑」偏好记忆）");
+    briefInput_->setMaximumHeight(52);
     centerLayout->addWidget(briefInput_);
 
     auto *actionRow = new QHBoxLayout;
-    actionRow->setSpacing(7);
-    runBtn_ = new QPushButton("一键启动工作流", centerPanel);
+    actionRow->setSpacing(6);
+    runBtn_ = new QPushButton("▶ 启动工作流", centerPanel);
     runBtn_->setObjectName("primary");
     runBtn_->setProperty("primary", true);
     runBtn_->setFixedHeight(32);
     runBtn_->setCursor(Qt::PointingHandCursor);
-    stopBtn_ = new QPushButton("停止运行", centerPanel);
+    stopBtn_ = new QPushButton("停止", centerPanel);
     stopBtn_->setProperty("danger", true);
     stopBtn_->setFixedHeight(32);
     stopBtn_->hide();
-    approveBtn_ = new QPushButton("批准审核门禁", centerPanel);
+    approveBtn_ = new QPushButton("批准门禁", centerPanel);
     approveBtn_->setFixedHeight(32);
     approveBtn_->setCursor(Qt::PointingHandCursor);
     rerunBtn_ = new QPushButton("单点重跑", centerPanel);
     rerunBtn_->setFixedHeight(32);
     rerunBtn_->setCursor(Qt::PointingHandCursor);
+    timecodePatchBtn_ = new QPushButton("⏱ 时间码返修", centerPanel);
+    timecodePatchBtn_->setObjectName("workflowTimecodePatchBtn");
+    timecodePatchBtn_->setProperty("chip", true);
+    timecodePatchBtn_->setFixedHeight(32);
+    timecodePatchBtn_->setCursor(Qt::PointingHandCursor);
 
-    graphModeBtn_ = new QPushButton("2D 画布", centerPanel);
+    graphModeBtn_ = new QPushButton("2D", centerPanel);
     graphModeBtn_->setObjectName("workflowGraphModeBtn");
     graphModeBtn_->setProperty("chip", true);
     graphModeBtn_->setCheckable(true);
@@ -660,7 +692,7 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     listModeBtn_->setCheckable(true);
     listModeBtn_->setFixedHeight(30);
 
-    fitGraphBtn_ = new QPushButton("适配视图", centerPanel);
+    fitGraphBtn_ = new QPushButton("适配", centerPanel);
     fitGraphBtn_->setProperty("chip", true);
     fitGraphBtn_->setFixedHeight(30);
 
@@ -668,6 +700,7 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     actionRow->addWidget(stopBtn_);
     actionRow->addWidget(approveBtn_);
     actionRow->addWidget(rerunBtn_);
+    actionRow->addWidget(timecodePatchBtn_);
     actionRow->addStretch();
     actionRow->addWidget(graphModeBtn_);
     actionRow->addWidget(listModeBtn_);
@@ -743,13 +776,42 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     inspPreview_ = new QLabel(overviewTab);
     inspPreview_->setAlignment(Qt::AlignCenter);
     inspPreview_->setStyleSheet("border:1px solid #222736;border-radius:6px;background:#0B0D14;");
-    inspPreview_->setMaximumHeight(120);
+    inspPreview_->setMaximumHeight(112);
     inspPreview_->hide();
+
+    // Preference-Loop Chosen/Rejected Feedback Bar
+    auto *prefRow = new QHBoxLayout;
+    prefRow->setSpacing(6);
+    preferGoodBtn_ = new QPushButton("👍 采纳沉淀", overviewTab);
+    preferGoodBtn_->setObjectName("workflowPreferGoodBtn");
+    preferGoodBtn_->setProperty("chip", true);
+    preferGoodBtn_->setFixedHeight(28);
+    preferGoodBtn_->setCursor(Qt::PointingHandCursor);
+    preferGoodBtn_->setToolTip("将当前节点配方沉淀为工作室正向审美 DNA，后续自动强化");
+    preferBadBtn_ = new QPushButton("👎 标记避坑", overviewTab);
+    preferBadBtn_->setObjectName("workflowPreferBadBtn");
+    preferBadBtn_->setProperty("chip", true);
+    preferBadBtn_->setFixedHeight(28);
+    preferBadBtn_->setCursor(Qt::PointingHandCursor);
+    preferBadBtn_->setToolTip("记录避坑负向约束，后续运行自动追加规避规则");
+    prefRow->addWidget(preferGoodBtn_, 1);
+    prefRow->addWidget(preferBadBtn_, 1);
+
+    auto *artifactRow = new QHBoxLayout;
+    artifactRow->setSpacing(6);
+    playMp4Btn_ = new QPushButton("▶ 播放粗剪 MP4", overviewTab);
+    playMp4Btn_->setObjectName("workflowPlayMp4Btn");
+    playMp4Btn_->setProperty("primary", true);
+    playMp4Btn_->setFixedHeight(28);
+    playMp4Btn_->setCursor(Qt::PointingHandCursor);
+    playMp4Btn_->hide();
 
     openOutputBtn_ = new QPushButton("打开产物目录", overviewTab);
     openOutputBtn_->setProperty("chip", true);
     openOutputBtn_->setFixedHeight(28);
     openOutputBtn_->hide();
+    artifactRow->addWidget(playMp4Btn_, 1);
+    artifactRow->addWidget(openOutputBtn_, 1);
 
     nodeInspector_ = new QPlainTextEdit(overviewTab);
     nodeInspector_->setReadOnly(true);
@@ -762,7 +824,8 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     ovLayout->addLayout(qcGrid);
     ovLayout->addWidget(inspRouteMeta_);
     ovLayout->addWidget(inspPreview_);
-    ovLayout->addWidget(openOutputBtn_);
+    ovLayout->addLayout(prefRow);
+    ovLayout->addLayout(artifactRow);
     ovLayout->addWidget(nodeInspector_, 1);
     inspectorTabs_->addTab(overviewTab, "质检与透视");
 
@@ -830,6 +893,16 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     });
     connect(approveBtn_, &QPushButton::clicked, this, &WorkflowStudio::approveSelectedNode);
     connect(rerunBtn_, &QPushButton::clicked, this, &WorkflowStudio::rerunSelectedNode);
+    connect(timecodePatchBtn_, &QPushButton::clicked, this, &WorkflowStudio::patchByTimecode);
+    connect(aiCompileBtn_, &QPushButton::clicked, this, &WorkflowStudio::compileAiWorkflow);
+    connect(aiPromptInput_, &QLineEdit::returnPressed, this, &WorkflowStudio::compileAiWorkflow);
+    connect(preferGoodBtn_, &QPushButton::clicked, this, [this] { recordNodePreference(true); });
+    connect(preferBadBtn_, &QPushButton::clicked, this, [this] { recordNodePreference(false); });
+    connect(playMp4Btn_, &QPushButton::clicked, this, [this] {
+        if (!activeMp4Path_.isEmpty() && QFileInfo::exists(activeMp4Path_)) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(activeMp4Path_));
+        }
+    });
     connect(exportBtn, &QPushButton::clicked, this, &WorkflowStudio::exportSelectedTemplate);
     connect(importBtn, &QPushButton::clicked, this, &WorkflowStudio::importTemplate);
     connect(saveTplBtn, &QPushButton::clicked, this, &WorkflowStudio::saveAsCustomTemplate);
@@ -1006,15 +1079,23 @@ void WorkflowStudio::selectNode(const QString &nodeId, bool syncList) {
     if (st.isEmpty()) {
         inspRouteMeta_->setText("尚未执行 · 可在「编辑节点」页签调整提示词、依赖与质检门槛");
     } else {
-        inspRouteMeta_->setText(QString("线路: %1 [%2] · 尝试 %3 次 · 耗时 %4ms · 估费 ¥%5")
-                                    .arg(st["provider_id"].toString("builtin-local"),
-                                         deploymentLabel(st["deployment"].toString()))
-                                    .arg(st["attempts"].toInt())
-                                    .arg(int(st["latency_ms"].toDouble()))
-                                    .arg(st["estimated_cost_cny"].toDouble(), 0, 'f', 2));
+        QString routeInfo = QString("线路: %1 [%2] · 尝试 %3 次 · 耗时 %4ms · 估费 ¥%5")
+                                .arg(st["provider_id"].toString("builtin-local"),
+                                     deploymentLabel(st["deployment"].toString()))
+                                .arg(st["attempts"].toInt())
+                                .arg(int(st["latency_ms"].toDouble()))
+                                .arg(st["estimated_cost_cny"].toDouble(), 0, 'f', 2);
+        const int lineageCount = out["timeline_lineage"].toArray().size();
+        if (lineageCount > 0) {
+            routeInfo += QString("\n⏱ 时间轴血缘: %1 段可按时间码反查精修").arg(lineageCount);
+        }
+        inspRouteMeta_->setText(routeInfo);
     }
 
-    activeArtifactPath_ = out["delivery_dir"].toString(out["file_path"].toString(out["manifest_path"].toString(out["srt_path"].toString())));
+    activeMp4Path_ = out["output_mp4"].toString();
+    playMp4Btn_->setVisible(!activeMp4Path_.isEmpty() && QFileInfo::exists(activeMp4Path_));
+    activeArtifactPath_ = out["delivery_dir"].toString(
+        out["output_mp4"].toString(out["file_path"].toString(out["manifest_path"].toString(out["srt_path"].toString()))));
     openOutputBtn_->setVisible(!activeArtifactPath_.isEmpty() && QFileInfo::exists(activeArtifactPath_));
     const QString imgPath = out["file_path"].toString();
     if (!imgPath.isEmpty() && QFileInfo::exists(imgPath)) {
@@ -1235,11 +1316,114 @@ void WorkflowStudio::renderActiveRun() {
     rebuildDagVisuals(wf, states, outputs);
 }
 
+void WorkflowStudio::compileAiWorkflow() {
+    if (isRunning_) return;
+    const QString instruction = aiPromptInput_->text().trimmed().isEmpty()
+                                    ? QStringLiteral("本机草稿出两版A/B对比图，人工审核后合成15秒配音成片")
+                                    : aiPromptInput_->text().trimmed();
+    try {
+        const auto compiled = WorkflowEngine::compileNaturalLanguageWorkflow(store_, instruction);
+        editableWorkflow_ = compiled;
+        activeRun_ = {};
+        selectedNodeId_.clear();
+        const int count = compiled["nodes"].toArray().size();
+        const QString engineTag = compiled["compiled_by"].toString() == "llm" ? "在线导演 LLM 编排" : "极速语义编译器";
+        templateMeta_->setText(QString("AI 编译 DAG · %1 个节点 · %2").arg(count).arg(engineTag));
+        templateDesc_->setText(compiled["description"].toString());
+        if (briefInput_->toPlainText().trimmed().isEmpty()) {
+            briefInput_->setPlainText(instruction);
+        }
+        runMetrics_->setText(QString("✨ 已将自然语言编译为 %1 节点可执行 DAG（%2）· 可直接启动或另存为模板")
+                                 .arg(count)
+                                 .arg(engineTag));
+        rebuildDagVisuals(editableWorkflow_, {}, {});
+    } catch (const std::exception &e) {
+        runMetrics_->setText("AI 工作流编译失败：" + QString::fromUtf8(e.what()));
+    }
+}
+
+void WorkflowStudio::patchByTimecode() {
+    if (activeRun_.isEmpty() || isRunning_) {
+        runMetrics_->setText("请先运行一次工作流产出时间轴后，再使用「⏱ 时间码返修」");
+        return;
+    }
+    QDialog dlg(this);
+    dlg.setWindowTitle("时间码反查 · 手术刀级单点重渲");
+    dlg.setMinimumWidth(420);
+    auto *lay = new QVBoxLayout(&dlg);
+    auto *hint = new QLabel("输入粗剪成片中的问题时间码（如 00:02.0 或 1.5s）与修改要求，系统将自动反查上游 DAG 节点并精准重渲，同时保留其余上游缓存：", &dlg);
+    hint->setWordWrap(true);
+    lay->addWidget(hint);
+    auto *form = new QFormLayout;
+    auto *tcEdit = new QLineEdit("00:02.0", &dlg);
+    auto *fbEdit = new QLineEdit("换成雨夜冷蓝赛博光影，增强电影景深", &dlg);
+    form->addRow("时间码", tcEdit);
+    form->addRow("审片意见", fbEdit);
+    lay->addLayout(form);
+    auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    btns->button(QDialogButtonBox::Ok)->setText("反查节点并单点重渲");
+    btns->button(QDialogButtonBox::Cancel)->setText("取消");
+    connect(btns, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    lay->addWidget(btns);
+    if (dlg.exec() != QDialog::Accepted) return;
+
+    cancelFlag_ = std::make_shared<std::atomic_bool>(false);
+    setRunningState(true);
+    try {
+        const double tcSec = ProductionQuality::parseTimecodeSeconds(tcEdit->text().trimmed());
+        activeRun_ = WorkflowEngine::patchNodeByTimecode(
+            store_, activeRun_["id"].toString(), tcSec, fbEdit->text().trimmed(), {}, {},
+            cancelFlag_, [this](const Object &liveRun) {
+                activeRun_ = liveRun;
+                rebuildDagVisuals(liveRun["workflow"].toObject(), liveRun["node_states"].toObject(),
+                                  liveRun["node_outputs"].toObject());
+                QApplication::processEvents();
+            });
+        const auto patch = activeRun_["last_timecode_patch"].toObject();
+        const QString patchedId = patch["node_id"].toString();
+        if (!patchedId.isEmpty()) selectedNodeId_ = patchedId;
+        renderActiveRun();
+        runMetrics_->setText(QString("⏱ 时间码 %1 已反查定位节点「%2」并完成单点重渲（其余上游保持缓存）")
+                                 .arg(tcEdit->text().trimmed(), patchedId));
+    } catch (const std::exception &e) {
+        runMetrics_->setText("时间码反查失败：" + QString::fromUtf8(e.what()));
+    }
+    setRunningState(false);
+}
+
+void WorkflowStudio::recordNodePreference(bool accepted) {
+    if (selectedNodeId_.isEmpty()) return;
+    const auto wf = !editableWorkflow_.isEmpty() ? editableWorkflow_ : activeRun_["workflow"].toObject();
+    QString title = selectedNodeId_;
+    QString prompt = editPrompt_->toPlainText().trimmed();
+    for (const auto &v : wf["nodes"].toArray()) {
+        const auto n = v.toObject();
+        if (n["id"].toString() == selectedNodeId_) {
+            title = n["title"].toString(selectedNodeId_);
+            if (prompt.isEmpty()) prompt = n["params"].toObject()["prompt"].toString();
+            break;
+        }
+    }
+    if (prompt.isEmpty()) prompt = briefInput_->toPlainText().trimmed();
+    if (prompt.isEmpty()) prompt = title;
+    const QString pack = wf["pack"].toString("director");
+    const QString reason = accepted ? QStringLiteral("导演工作台正向采纳") : QStringLiteral("导演工作台负向避坑标记");
+    MemoryBank::recordPreference(store_, accepted, title, prompt, reason, pack);
+    runMetrics_->setText(accepted
+                             ? QString("👍 已沉淀「%1」至正向风格 DNA，后续工作流将自动强化此审美偏好").arg(title)
+                             : QString("👎 已记录「%1」至避坑规则库，后续工作流将自动附加负向规避约束").arg(title));
+}
+
 void WorkflowStudio::startSelectedWorkflow() {
     if (editableWorkflow_.isEmpty() || isRunning_) return;
-    const QString brief = briefInput_->toPlainText().trimmed().isEmpty()
-                              ? QStringLiteral("雨夜霓虹天台科幻预告片 · 15秒高一致性成片示例")
-                              : briefInput_->toPlainText().trimmed();
+    const QString rawBrief = briefInput_->toPlainText().trimmed().isEmpty()
+                                 ? QStringLiteral("雨夜霓虹天台科幻预告片 · 15秒高一致性成片示例")
+                                 : briefInput_->toPlainText().trimmed();
+    const QString brief =
+        MemoryBank::compilePromptWithPreferences(store_, rawBrief, editableWorkflow_["pack"].toString("director"))
+            ["compiled_prompt"]
+                .toString(rawBrief);
     cancelFlag_ = std::make_shared<std::atomic_bool>(false);
     setRunningState(true);
     try {

@@ -216,6 +216,47 @@ int captureFromRun(Store &store, const Object &run) {
     return captured;
 }
 
+Object recordPreference(Store &store, bool accepted, const QString &title, const QString &prompt,
+                        const QString &reason, const QString &pack) {
+    const QString cleanTitle = title.trimmed().isEmpty()
+                                   ? (accepted ? QStringLiteral("采纳偏好样本") : QStringLiteral("驳回归档避坑规则"))
+                                   : title.trimmed();
+    return save(store, Object{{"title", (accepted ? "👍 " : "👎 ") + cleanTitle},
+                              {"category", accepted ? "style_dna" : "avoidance_rule"},
+                              {"preference", accepted ? "chosen" : "rejected"},
+                              {"pack", pack.trimmed().isEmpty() ? QStringLiteral("director") : pack.trimmed()},
+                              {"prompt", prompt.trimmed()},
+                              {"style_notes", reason.trimmed().isEmpty()
+                                                  ? (accepted ? QStringLiteral("人工审核采纳的高分偏好样本")
+                                                              : QStringLiteral("人工审核驳回的避坑反例，后续生成自动规避"))
+                                                  : reason.trimmed()},
+                              {"qc_score", accepted ? 0.96 : 0.25},
+                              {"tags", Array{pack, accepted ? "chosen" : "rejected"}}});
+}
+
+Object compilePromptWithPreferences(const Store &store, const QString &basePrompt, const QString &pack) {
+    QStringList positives;
+    QStringList negatives;
+    for (const auto &v : list(store)) {
+        const auto m = v.toObject();
+        if (!pack.trimmed().isEmpty() && m["pack"].toString() != pack.trimmed()) continue;
+        const QString pref = m["preference"].toString();
+        if (pref == "chosen" && positives.size() < 2) {
+            const QString cue = m["style_notes"].toString(m["prompt"].toString()).trimmed();
+            if (!cue.isEmpty()) positives.append(cue.left(120));
+        } else if (pref == "rejected" && negatives.size() < 3) {
+            const QString avoid = m["style_notes"].toString(m["prompt"].toString()).trimmed();
+            if (!avoid.isEmpty()) negatives.append(avoid.left(120));
+        }
+    }
+    QString compiled = basePrompt.trimmed();
+    if (!positives.isEmpty()) compiled += "\n[工作室采纳风格偏好]: " + positives.join("；");
+    if (!negatives.isEmpty()) compiled += "\n[工作室历史避坑约束]: 避免 " + negatives.join("；");
+    return Object{{"compiled_prompt", compiled},
+                  {"positive_applied", QJsonArray::fromStringList(positives)},
+                  {"negative_avoidances", QJsonArray::fromStringList(negatives)}};
+}
+
 Array runTests() {
     Array checks;
     auto test = [&](const QString &name, const std::function<void()> &run) {
@@ -262,6 +303,14 @@ Array runTests() {
         captureFromRun(store, fakeRun);
         needLocal(list(store).size() == 4, "相同指纹节点重复沉淀未去重");
         needLocal(remove(store, "dna-minimal-hardware-kv") && list(store).size() == 3, "删除记忆条目失败");
+
+        // Closed-loop preference learning (Chosen vs Rejected)
+        recordPreference(store, true, "电影胶片冷青光影", "anamorphic cold teal rim light", "保持克制微表情与胶片颗粒", "director");
+        recordPreference(store, false, "塑料油腻高饱和", "oversaturated glossy skin", "油腻塑料皮肤与过曝霓虹", "director");
+        const auto compiled = compilePromptWithPreferences(store, "天台雨夜特写", "director");
+        const QString pText = compiled["compiled_prompt"].toString();
+        needLocal(pText.contains("胶片颗粒") && pText.contains("油腻塑料皮肤"),
+                  "偏好闭环 Prompt 编译器未同时注入采纳风格与驳回避坑约束");
     });
 
     return checks;

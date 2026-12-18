@@ -297,11 +297,37 @@ NodeExecution defaultNodeExecutor(Store &store, const QString &projectId, const 
 
     if (type == "edit_assemble") {
         const Object mixFilter = ProductionQuality::buildAudioMixFilter(true, true, false, 0.35, 0.85);
+        const QString ffmpegPath = QCoreApplication::applicationDirPath() + "/tools/ffmpeg.exe";
+        Array clips;
+        QString audioFile;
+        for (auto it = resolvedInput.begin(); it != resolvedInput.end(); ++it) {
+            if (it.key() == "clips" && it.value().isArray()) {
+                clips = it.value().toArray();
+            } else if (it.key() == "audio_path" && it.value().isString()) {
+                audioFile = it.value().toString();
+            }
+        }
+        if (clips.isEmpty()) {
+            // Synthesize timeline segments from upstream dependencies for deterministic lineage tracking
+            int idx = 1;
+            for (const auto &depVal : node["depends_on"].toArray()) {
+                const QString depId = depVal.toString();
+                clips.append(Object{{"node_id", depId},
+                                    {"title", QString("片段 %1 (%2)").arg(idx++).arg(depId)},
+                                    {"file_path", QString()},
+                                    {"duration", 4.0},
+                                    {"prompt", resolvedInput.value("video").toString(node["title"].toString())}});
+            }
+        }
+        const QString mp4Path = QDir(outDir).filePath("rough-cut-preview.mp4");
+        const Object roughCut = ProductionQuality::assemblePlayableMp4(ffmpegPath, clips, audioFile, mp4Path);
         const QString manifestPath = QDir(outDir).filePath("edit-assembly-manifest.json");
         const Object manifest{{"schema", "fbwx-edit-assembly/1"},
                               {"project_id", projectId},
                               {"quality_tier", qualityTier},
                               {"audio_mix", mixFilter},
+                              {"rough_cut", roughCut},
+                              {"timeline_lineage", roughCut["timeline_lineage"]},
                               {"inputs", resolvedInput},
                               {"assembled_at", nowSeconds()}};
         writeBytes(manifestPath, json(manifest, true));
@@ -309,9 +335,15 @@ NodeExecution defaultNodeExecutor(Store &store, const QString &projectId, const 
         res.output = Object{{"assembled", true},
                             {"project_id", projectId},
                             {"manifest_path", manifestPath},
+                            {"output_mp4", roughCut["output_mp4"]},
+                            {"ffmpeg_used", roughCut["ffmpeg_used"]},
+                            {"total_duration", roughCut["total_duration"]},
+                            {"timeline_lineage", roughCut["timeline_lineage"]},
                             {"audio_mix", mixFilter},
                             {"inputs", resolvedInput},
-                            {"summary", "已按 EditPlan 汇总音画轨道、人声闪避混音与字幕校验清单（" + manifestPath + "）"}};
+                            {"summary", roughCut["ffmpeg_used"].toBool()
+                                            ? ("已通过 FFmpeg 合成可播放 MP4 粗剪成片：" + roughCut["output_mp4"].toString())
+                                            : ("已生成 EditPlan 时间码血缘清单与混音滤镜图：" + manifestPath)}};
         res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
         return res;
     }
@@ -1277,6 +1309,211 @@ Object rerunNode(Store &store, const QString &runId, const QString &nodeId, bool
                           onWave);
 }
 
+Object compileNaturalLanguageWorkflow(Store &store, const QString &instruction, const Object &baseWorkflow) {
+    const QString text = instruction.trimmed();
+    need(!text.isEmpty(), "请输入自然语言工作流描述");
+
+    // 1. Try live LLM Text-to-DAG compilation when a chat provider is configured & online
+    if (!Access::offlineTest()) {
+        const auto chatChain = LocalProviders::routeChain(store, "chat");
+        if (!chatChain.isEmpty() && canInvokeLiveProvider(store, chatChain.first())) {
+            const QString sysPrompt =
+                "将用户需求编译为合法的 FBW-X DAG JSON，仅返回 JSON 对象，必须包含 schema=\"fbwx-workflow/1\", id, name, pack, description, nodes:[{id,title,type,depends_on?,deployment?,params?,qc?}]。"
+                "合法 type 仅限: llm_step, image_batch, video_batch, audio_step, human_gate, mcp_tool, edit_assemble, deliver_pack。\n用户需求：" +
+                text;
+            try {
+                const QString reply = invokeLiveChat(store, chatChain.first(), sysPrompt);
+                const int sIdx = reply.indexOf('{');
+                const int eIdx = reply.lastIndexOf('}');
+                if (sIdx >= 0 && eIdx > sIdx) {
+                    const auto candidate = QJsonDocument::fromJson(reply.mid(sIdx, eIdx - sIdx + 1).toUtf8()).object();
+                    validateAndOrder(candidate);
+                    return candidate;
+                }
+            } catch (...) {
+            }
+        }
+    }
+
+    // 2. Deterministic high-speed natural language intent -> DAG compiler (works 100% offline & in <2ms)
+    const QString lower = text.toLower();
+    const bool wantAb = lower.contains("ab") || text.contains("双模型") || text.contains("对比") || text.contains("两版") ||
+                        text.contains("多版") || text.contains("并行");
+    const bool wantLocalDraft = text.contains("本机") || text.contains("本地") || text.contains("免费") || text.contains("草图");
+    const bool wantGate = text.contains("审核") || text.contains("门禁") || text.contains("人工") || text.contains("挑") ||
+                          text.contains("定妆") || text.contains("锁版");
+    const bool wantDesign = text.contains("电商") || text.contains("主图") || text.contains("海报") ||
+                            text.contains("9:16") || text.contains("横版") || text.contains("竖版");
+    const bool wantVideo = text.contains("视频") || text.contains("短片") || text.contains("预告") || text.contains("成片") ||
+                           text.contains("镜头") || text.contains("剪辑");
+    const bool wantAudio = text.contains("配音") || text.contains("音效") || text.contains("字幕") || text.contains("混音") || wantVideo;
+    const bool wantMcp = lower.contains("mcp") || text.contains("工具") || text.contains("采集") || text.contains("研报");
+
+    double minQc = 0.80;
+    const QRegularExpression qcRe(R"((0\.\d{1,2}))");
+    const auto qcMatch = qcRe.match(text);
+    if (qcMatch.hasMatch()) minQc = qBound(0.55, qcMatch.captured(1).toDouble(), 0.98);
+
+    Array nodes;
+    const QString pack = wantDesign ? QStringLiteral("design")
+                                    : (wantMcp && !wantVideo ? QStringLiteral("research-office") : QStringLiteral("director"));
+    nodes.append(Object{{"id", "brief_plan"},
+                        {"title", "1. 指令拆解与结构化规划"},
+                        {"type", "llm_step"},
+                        {"params", Object{{"prompt", "按需求结构化拆解执行方案：{{inputs.brief}} | 规则：" + text}}},
+                        {"qc", Object{{"require_non_empty", true}, {"min_score", 0.75}, {"max_attempts", 2}}}});
+    QStringList frontier{"brief_plan"};
+
+    if (wantMcp) {
+        nodes.append(Object{{"id", "mcp_enrich"},
+                            {"title", "2. MCP 外部工具数据采集"},
+                            {"type", "mcp_tool"},
+                            {"depends_on", QJsonArray::fromStringList(frontier)},
+                            {"params", Object{{"server_id", "local-mcp"}, {"tool", "fetch_context"}, {"brief", "{{inputs.brief}}"}}}});
+        frontier = {"mcp_enrich"};
+    }
+
+    if (wantDesign && !wantVideo) {
+        Object nA{{"id", "kv_landscape"},
+                  {"title", "2A. 16:9 横版主视觉"},
+                  {"type", "image_batch"},
+                  {"depends_on", QJsonArray::fromStringList(frontier)},
+                  {"params", Object{{"prompt", "16:9 商业主图：{{nodes.brief_plan.text}}"}, {"preset", "2k-16_9"}}},
+                  {"qc", Object{{"min_width", 1024}, {"min_score", minQc}, {"max_attempts", 3}}}};
+        Object nB{{"id", "kv_portrait"},
+                  {"title", "2B. 9:16 竖版社媒海报"},
+                  {"type", "image_batch"},
+                  {"depends_on", QJsonArray::fromStringList(frontier)},
+                  {"params", Object{{"prompt", "9:16 竖版主图：{{nodes.brief_plan.text}}"}, {"preset", "2k-9_16"}}},
+                  {"qc", Object{{"min_height", 1024}, {"min_score", minQc}, {"max_attempts", 3}}}};
+        if (wantLocalDraft) {
+            nA["deployment"] = "local";
+            nB["deployment"] = "local";
+        }
+        nodes.append(nA);
+        nodes.append(nB);
+        frontier = {"kv_landscape", "kv_portrait"};
+    } else if (wantAb) {
+        Object vA{{"id", "variant_a"},
+                  {"title", wantLocalDraft ? "2A. 本机免费草图方案 A" : "2A. 视觉方案 A（模型路由1）"},
+                  {"type", "image_batch"},
+                  {"depends_on", QJsonArray::fromStringList(frontier)},
+                  {"params", Object{{"prompt", "视觉方案A：{{nodes.brief_plan.text}}"}, {"preset", "2k-16_9"}}},
+                  {"qc", Object{{"min_width", 1024}, {"min_score", minQc}, {"max_attempts", 3}}}};
+        Object vB{{"id", "variant_b"},
+                  {"title", "2B. 视觉对比方案 B（模型路由2）"},
+                  {"type", "image_batch"},
+                  {"depends_on", QJsonArray::fromStringList(frontier)},
+                  {"params", Object{{"prompt", "视觉方案B（构图对比）：{{nodes.brief_plan.text}}"}, {"preset", "2k-16_9"}}},
+                  {"qc", Object{{"min_width", 1024}, {"min_score", minQc}, {"max_attempts", 3}}}};
+        if (wantLocalDraft) vA["deployment"] = "local";
+        nodes.append(vA);
+        nodes.append(vB);
+        frontier = {"variant_a", "variant_b"};
+    } else {
+        Object img{{"id", "hero_visual"},
+                   {"title", wantLocalDraft ? "2. 本机低成本首帧锚点图" : "2. 角色与主场景一致性锚点图"},
+                   {"type", "image_batch"},
+                   {"depends_on", QJsonArray::fromStringList(frontier)},
+                   {"params", Object{{"prompt", "高一致性锚点首帧：{{nodes.brief_plan.text}}"}, {"preset", "2k-16_9"}}},
+                   {"qc", Object{{"min_width", 1024}, {"min_score", minQc}, {"max_attempts", 3}, {"escalate_on_fail", true}}}};
+        if (wantLocalDraft) img["deployment"] = "local";
+        nodes.append(img);
+        frontier = {"hero_visual"};
+    }
+
+    if (wantGate || wantAb || wantVideo) {
+        nodes.append(Object{{"id", "review_gate"},
+                            {"title", "3. 导演挑选与锁版审核门禁"},
+                            {"type", "human_gate"},
+                            {"depends_on", QJsonArray::fromStringList(frontier)},
+                            {"prompt", "请挑选满意版本并锁定锚点，批准后继续下游高阶渲染。"}});
+        frontier = {"review_gate"};
+    }
+
+    if (wantVideo) {
+        QStringList nextFrontier;
+        Object vid{{"id", "video_render"},
+                   {"title", "4A. 终稿视频批量渲染"},
+                   {"type", "video_batch"},
+                   {"depends_on", QJsonArray::fromStringList(frontier)},
+                   {"params", Object{{"prompt", "按锁版锚点生成镜头视频：{{inputs.brief}}"}}},
+                   {"qc", Object{{"min_duration", 3.0}, {"min_score", minQc}, {"max_attempts", 3}, {"escalate_on_fail", true}}}};
+        nodes.append(vid);
+        nextFrontier.append("video_render");
+
+        if (wantAudio) {
+            nodes.append(Object{{"id", "audio_srt"},
+                                {"title", "4B. 配音 / SRT 字幕与闪避混音"},
+                                {"type", "audio_step"},
+                                {"depends_on", QJsonArray::fromStringList(frontier)},
+                                {"params", Object{{"prompt", "对白配音与氛围音轨：{{inputs.brief}}"}}}});
+            nextFrontier.append("audio_srt");
+        }
+        nodes.append(Object{{"id", "rough_cut"},
+                            {"title", "5. FFmpeg 音画校验与可播放粗剪"},
+                            {"type", "edit_assemble"},
+                            {"depends_on", QJsonArray::fromStringList(nextFrontier)},
+                            {"params", Object{{"video", "{{nodes.video_render.text}}"}}}});
+        frontier = {"rough_cut"};
+    }
+
+    nodes.append(Object{{"id", "deliver_final"},
+                        {"title", "成品校验与交付打包"},
+                        {"type", "deliver_pack"},
+                        {"depends_on", QJsonArray::fromStringList(frontier)},
+                        {"params", Object{{"summary", "AI 自然语言编排流水线交付"}}}});
+
+    Q_UNUSED(baseWorkflow);
+    Object wf{{"schema", "fbwx-workflow/1"},
+              {"id", uid("sop-ai")},
+              {"pack", pack},
+              {"name", "AI 编排 · " + text.left(20)},
+              {"description", "由「对话即编排 Text-to-DAG」自动生成：" + text},
+              {"nodes", nodes}};
+    validateAndOrder(wf);
+    return wf;
+}
+
+Object patchNodeByTimecode(Store &store, const QString &runId, double timecodeSec, const QString &feedbackNote,
+                           const NodeExecutor &executor, const QcEvaluator &qcEval, const CancelFlag &cancel,
+                           const WaveProgressCallback &onWave) {
+    auto run = loadRun(store, runId);
+    need(!run.isEmpty(), "未找到工作流运行记录：" + runId);
+
+    // Find the assembly manifest containing timeline_lineage
+    const auto outputs = run["node_outputs"].toObject();
+    Object hit;
+    for (auto it = outputs.begin(); it != outputs.end(); ++it) {
+        const auto out = it.value().toObject();
+        if (out.contains("timeline_lineage")) {
+            hit = ProductionQuality::locateNodeByTimecode(out, timecodeSec);
+            if (hit["found"].toBool()) break;
+        }
+    }
+    need(hit["found"].toBool(), QString("在成片时间轴中未命中 %1s 对应的上游 DAG 节点").arg(timecodeSec, 0, 'f', 1));
+    const QString targetNodeId = hit["node_id"].toString();
+
+    // Inject reviewer feedback directly into the culprit node's prompt while preserving all upstream cache digests
+    auto wf = run["workflow"].toObject();
+    auto nodes = wf["nodes"].toArray();
+    for (int i = 0; i < nodes.size(); ++i) {
+        auto n = nodes[i].toObject();
+        if (n["id"].toString() == targetNodeId) {
+            auto params = n["params"].toObject();
+            const QString orig = params["prompt"].toString();
+            params["prompt"] = orig + QString("\n[审片返修@%1s]: %2").arg(timecodeSec, 0, 'f', 1).arg(feedbackNote.trimmed());
+            n["params"] = params;
+            nodes[i] = n;
+            break;
+        }
+    }
+    wf["nodes"] = nodes;
+    run["workflow"] = wf;
+    saveRun(store, run);
+    return rerunNode(store, runId, targetNodeId, true, executor, qcEval, cancel, onWave);
+}
+
 Object loadRun(const Store &store, const QString &runId) {
     return store.setting(runPrefix + runId);
 }
@@ -1554,6 +1791,29 @@ Array runTests() {
         auto cancel = std::make_shared<std::atomic_bool>(true);
         const auto cancelledRun = startRun(store, proj["id"].toString(), wf, {}, {}, exec, {}, "final", cancel);
         needLocal(cancelledRun["status"].toString() == "cancelled", "取消信号未中止工作流");
+    });
+
+    test("Text-to-DAG 对话即编排自动生成并行 AB 与门禁流水线，且支持按时间码反查单镜精准重渲", [&] {
+        QTemporaryDir dir;
+        Store store(dir.path());
+        const auto aiWf = compileNaturalLanguageWorkflow(
+            store, "先用本机免费草图出双模型 AB 对比两版，加人工审核门禁，再出视频和配音并合成成片，质检门槛 0.88");
+        const auto order = validateAndOrder(aiWf);
+        needLocal(order.contains("variant_a") && order.contains("variant_b") && order.contains("review_gate") &&
+                      order.contains("video_render") && order.contains("rough_cut"),
+                  "Text-to-DAG 未准确编排出并行 AB + 门禁 + 视频粗剪拓扑");
+        const auto run1 = startRun(store, "proj-tc", aiWf, Object{{"brief", "雨夜追逐"}});
+        const auto run2 = approveGate(store, run1["id"].toString(), "review_gate", "选中方案A");
+        needLocal(run2["status"].toString() == "succeeded", "AI 编排工作流未全链路跑通");
+
+        // Reverse-locate timecode 1.5s -> should surgically patch & rerun video_render without recomputing brief_plan!
+        const auto patched = patchNodeByTimecode(store, run2["id"].toString(), 1.5, "改成强逆光特写");
+        needLocal(patched["status"].toString() == "succeeded", "按时间码局部返修重渲失败");
+        bool promptUpdated = false;
+        for (const auto &v : patched["workflow"].toObject()["nodes"].toArray()) {
+            if (v.toObject()["params"].toObject()["prompt"].toString().contains("强逆光特写")) promptUpdated = true;
+        }
+        needLocal(promptUpdated, "审片返修指令未精准注入命中的上游 DAG 节点");
     });
 
     return checks;

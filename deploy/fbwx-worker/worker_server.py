@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-FBW-X OS Studio GPU Cluster Worker Agent (v0.20)
-Zero-dependency Python 3.10+ HTTP service exposing:
+FBW-X OS Studio GPU Cluster Worker Agent (v0.25)
+Zero-dependency Python 3.10+ HTTP + UDP Beacon service exposing:
+  - UDP  :18901            -> LAN auto-discovery beacon ("FBWX-DISCOVER-V1")
   - GET  /health           -> node status & available local engines
   - GET  /api/v1/metrics   -> live GPU model, total/free VRAM (via nvidia-smi), active queue depth
   - POST /api/v1/chat/completions  -> proxy to local Ollama/LM Studio
@@ -14,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import subprocess
 import threading
 import time
@@ -92,7 +94,7 @@ def make_handler(config: dict):
                         "schema": "fbwx-worker/1",
                         "status": "ok",
                         "node_name": config["name"],
-                        "version": "0.20.0",
+                        "version": "0.25.0",
                         "timestamp": int(time.time()),
                     },
                 )
@@ -181,10 +183,49 @@ def make_handler(config: dict):
     return WorkerHandler
 
 
+def start_udp_beacon(config: dict, http_port: int, beacon_port: int) -> None:
+    if beacon_port <= 0:
+        return
+
+    def _serve() -> None:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("0.0.0.0", beacon_port))
+            print(f"[FBW-X Worker v0.25] UDP LAN beacon listening on :{beacon_port}", flush=True)
+        except Exception as exc:
+            print(f"[FBW-X Worker v0.25] UDP beacon skipped ({exc})", flush=True)
+            sock.close()
+            return
+        while True:
+            try:
+                data, addr = sock.recvfrom(1024)
+                if not data or not data.startswith(b"FBWX-DISCOVER"):
+                    continue
+                with ACTIVE_LOCK:
+                    queue_depth = ACTIVE_JOBS
+                reply = {
+                    "schema": "fbwx-worker-beacon/1",
+                    "node_name": config["name"],
+                    "port": http_port,
+                    "version": "0.25.0",
+                    "queue_depth": queue_depth,
+                    "gpu": query_gpu_metrics(),
+                    "timestamp": int(time.time()),
+                }
+                sock.sendto(json.dumps(reply, ensure_ascii=False).encode("utf-8"), addr)
+            except Exception:
+                continue
+
+    t = threading.Thread(target=_serve, daemon=True)
+    t.start()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="FBW-X OS Studio GPU Worker Agent")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=18900)
+    parser.add_argument("--beacon-port", type=int, default=18901)
     parser.add_argument("--name", default=os.environ.get("COMPUTERNAME", "fbwx-gpu-node"))
     parser.add_argument("--token", default=os.environ.get("FBWX_WORKER_TOKEN", ""))
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
@@ -199,8 +240,9 @@ def main() -> None:
         "comfy_url": args.comfy_url,
         "tela_url": args.tela_url,
     }
+    start_udp_beacon(cfg, args.port, args.beacon_port)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(cfg))
-    print(f"[FBW-X Worker v0.20] Listening on http://{args.host}:{args.port} (node={args.name})", flush=True)
+    print(f"[FBW-X Worker v0.25] Listening on http://{args.host}:{args.port} (node={args.name})", flush=True)
     server.serve_forever()
 
 

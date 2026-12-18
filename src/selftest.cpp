@@ -3585,20 +3585,41 @@ void Window::runSmokeTest(const QString &directory) {
         checks.append(Object{{"page", "media-review-integration"}, {"passed", false}, {"error", QString::fromUtf8(error.what())}});
     }
     resize(1440, 940);
-    // Capture WorkflowStudio 2D DAG Canvas (paused at human_gate + completed run) & H3Workbench
+    // Capture WorkflowStudio 2D DAG Canvas (AI Text-to-DAG + paused at human_gate + completed run) & H3Workbench
     openWorkflowStudio();
     settle();
-    if (auto *runBtn = workflowStudio_->findChild<QPushButton *>("primary")) {
-        runBtn->click();
-        settle();
-        grab().save(directory + "/workflow-studio-dag-paused.png");
-        for (auto *b : workflowStudio_->findChildren<QPushButton *>()) {
-            if (b->text().contains("批准")) {
-                b->click();
+    {
+        auto *aiInput = workflowStudio_->findChild<QLineEdit *>("workflowAiPromptInput");
+        auto *aiBtn = workflowStudio_->findChild<QPushButton *>("workflowAiCompileBtn");
+        auto *tcBtn = workflowStudio_->findChild<QPushButton *>("workflowTimecodePatchBtn");
+        auto *goodBtn = workflowStudio_->findChild<QPushButton *>("workflowPreferGoodBtn");
+        auto *badBtn = workflowStudio_->findChild<QPushButton *>("workflowPreferBadBtn");
+        bool aiCompiledOk = false;
+        if (aiInput && aiBtn) {
+            aiInput->setText("本机草稿先生成两版A/B对比图，人工审核门禁后合成15秒带配音成片");
+            aiBtn->click();
+            settle();
+            grab().save(directory + "/workflow-studio-ai-dag.png");
+            if (goodBtn) {
+                goodBtn->click();
                 settle();
-                break;
             }
+            if (auto *runBtn = workflowStudio_->findChild<QPushButton *>("primary")) {
+                runBtn->click();
+                settle();
+                grab().save(directory + "/workflow-studio-dag-paused.png");
+                for (auto *b : workflowStudio_->findChildren<QPushButton *>()) {
+                    if (b->text().contains("批准")) {
+                        b->click();
+                        settle();
+                        break;
+                    }
+                }
+            }
+            aiCompiledOk = true;
         }
+        checks.append(Object{{"page", "workflow-studio-v025-frontier-controls"},
+                             {"passed", aiCompiledOk && tcBtn != nullptr && goodBtn != nullptr && badBtn != nullptr}});
     }
     grab().save(directory + "/workflow-studio.png");
     H3Workbench::saveConfig(store_, {{"studio_url", "http://127.0.0.1:17860/"}, {"auto_start", false}});

@@ -23,12 +23,15 @@ class WorkflowStudio final : public QWidget {
     Object activeRun_;
     QString selectedNodeId_;
     QString activeArtifactPath_;
+    QString activeMp4Path_;
     WorkflowEngine::CancelFlag cancelFlag_;
     bool isRunning_ = false;
 
     QListWidget *templateList_ = nullptr;
     QLabel *templateDesc_ = nullptr;
     QLabel *templateMeta_ = nullptr;
+    QLineEdit *aiPromptInput_ = nullptr;
+    QPushButton *aiCompileBtn_ = nullptr;
     QPlainTextEdit *briefInput_ = nullptr;
     QComboBox *topologyPicker_ = nullptr;
     QComboBox *tierPicker_ = nullptr;
@@ -48,6 +51,9 @@ class WorkflowStudio final : public QWidget {
     QProgressBar *semQcBar_ = nullptr;
     QLabel *inspRouteMeta_ = nullptr;
     QLabel *inspPreview_ = nullptr;
+    QPushButton *preferGoodBtn_ = nullptr;
+    QPushButton *preferBadBtn_ = nullptr;
+    QPushButton *playMp4Btn_ = nullptr;
     QPushButton *openOutputBtn_ = nullptr;
     QPlainTextEdit *nodeInspector_ = nullptr;
 
@@ -65,6 +71,7 @@ class WorkflowStudio final : public QWidget {
     QPushButton *stopBtn_ = nullptr;
     QPushButton *approveBtn_ = nullptr;
     QPushButton *rerunBtn_ = nullptr;
+    QPushButton *timecodePatchBtn_ = nullptr;
 
     void reloadTemplates(const QString &selectId = {});
     void loadSelectedTemplate();
@@ -76,6 +83,9 @@ class WorkflowStudio final : public QWidget {
     void deleteSelectedNode();
     void saveAsCustomTemplate();
     void insertStyleDna();
+    void compileAiWorkflow();
+    void patchByTimecode();
+    void recordNodePreference(bool accepted);
     void setRunningState(bool running);
     void startSelectedWorkflow();
     void approveSelectedNode();
