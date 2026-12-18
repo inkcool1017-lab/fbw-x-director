@@ -1,6 +1,8 @@
-﻿#include "window.h"
+#include "window.h"
 #include "theme.h"
 #include "provider-settings-dialog.h"
+#include "onboarding-wizard.h"
+#include "team-center-dialog.h"
 #include "support-report.h"
 #include "project-budget.h"
 #include "model-selection.h"
@@ -1003,6 +1005,9 @@ Window::Window(QString data, QString app, QString skill)
     auto providerEntry = archive_->makeButton("模型线路", archive_->tools_, [this] { ProviderSettingsDialog dialog(store_, this); dialog.exec(); });
     providerEntry->setObjectName("providerSettingsEntry");
     archive_->tools_->layout()->addWidget(providerEntry);
+    auto onboardingEntry = archive_->makeButton("快速向导", archive_->tools_, [this] { openOnboardingWizard(); });
+    onboardingEntry->setObjectName("onboardingWizardEntry");
+    archive_->tools_->layout()->addWidget(onboardingEntry);
     connect(updater_, &DesktopUpdater::updateAvailable, this, [this](const QString &version) {
         statusBar()->showMessage("发现新版本 " + version + "，可打开检查更新查看。", 12000);
     });
@@ -1189,6 +1194,45 @@ void Window::openAgentWorkbench() {
     agentAccountEpoch_ = store_.setting("canvas-session")["identity_epoch"].toString();
     agentWorkbench_->activate(cloud_->accountScope());
 }
+void Window::openH3Workbench() {
+    if (startupLocked_ || !leaveEdits()) return;
+    if (!h3Workbench_) {
+        h3Workbench_ = new H3Workbench(store_, root_);
+        connect(h3Workbench_, &H3Workbench::backRequested, this, [this] {
+            root_->setCurrentWidget(workspace_);
+            showStage(0);
+            composer_->setFocus();
+        });
+        root_->addWidget(h3Workbench_);
+    }
+    root_->setCurrentWidget(h3Workbench_);
+}
+void Window::openWorkflowStudio() {
+    if (startupLocked_ || !leaveEdits()) return;
+    if (!workflowStudio_) {
+        workflowStudio_ = new WorkflowStudio(store_, root_);
+        connect(workflowStudio_, &WorkflowStudio::backRequested, this, [this] {
+            root_->setCurrentWidget(workspace_);
+            showStage(0);
+            composer_->setFocus();
+        });
+        root_->addWidget(workflowStudio_);
+    }
+    workflowStudio_->setProjectId(project_["id"].toString());
+    root_->setCurrentWidget(workflowStudio_);
+}
+void Window::openOnboardingWizard() {
+    if (startupLocked_) return;
+    OnboardingWizard wizard(store_, this);
+    if (wizard.exec() == QDialog::Accepted) {
+        refreshProjects();
+        if (!wizard.createdProjectId().isEmpty()) {
+            loadProject(wizard.createdProjectId());
+            root_->setCurrentWidget(workspace_);
+            showStage(0);
+        }
+    }
+}
 void Window::buildWorkspace() {
     workspace_ = new QWidget;
     workspace_->setObjectName("workspace");
@@ -1266,6 +1310,23 @@ void Window::buildWorkspace() {
     providerButton->setProperty("chip", true);
     providerButton->setFixedHeight(30);
     h->addWidget(providerButton);
+    auto wizardButton = button("快速向导", [this] { openOnboardingWizard(); });
+    wizardButton->setObjectName("workspaceOnboarding");
+    wizardButton->setAccessibleName("快速向导");
+    wizardButton->setToolTip("60 秒自动探测本机/服务器引擎并创建行业示例工程");
+    wizardButton->setProperty("chip", true);
+    wizardButton->setFixedHeight(30);
+    h->addWidget(wizardButton);
+    auto teamButton = button("团队与包", [this] {
+        TeamCenterDialog dialog(store_, appRoot_, project_["id"].toString(), this);
+        dialog.exec();
+    });
+    teamButton->setObjectName("workspaceTeamCenter");
+    teamButton->setAccessibleName("团队与包");
+    teamButton->setToolTip("管理行业 Pack、导出/导入零私钥团队配置包与查看效能看板");
+    teamButton->setProperty("chip", true);
+    teamButton->setFixedHeight(30);
+    h->addWidget(teamButton);
     pageCode_ = label("", "workspacePath");
     pageCode_->setWordWrap(false);
     pageCode_->hide();
@@ -1466,6 +1527,18 @@ void Window::buildWorkspace() {
     runChip_->setFixedHeight(28);
     runChip_->setToolTip("查看制作队列与任务回执");
     headingLayout->addWidget(runChip_);
+    auto h3Chip = button("H3 工作台", [this] { openH3Workbench(); });
+    h3Chip->setObjectName("h3WorkbenchChip");
+    h3Chip->setProperty("chip", true);
+    h3Chip->setFixedHeight(28);
+    h3Chip->setToolTip("打开 H3 / Tela Studio 工作台");
+    headingLayout->addWidget(h3Chip);
+    auto wfChip = button("工作流", [this] { openWorkflowStudio(); });
+    wfChip->setObjectName("workflowStudioChip");
+    wfChip->setProperty("chip", true);
+    wfChip->setFixedHeight(28);
+    wfChip->setToolTip("打开声明式 SOP 工作流与质检自愈编排台");
+    headingLayout->addWidget(wfChip);
     connection_ = label("导演未连接", "status");
     connection_->setTextFormat(Qt::PlainText);
     connection_->setWordWrap(false);

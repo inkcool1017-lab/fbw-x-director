@@ -30,6 +30,11 @@ Object autoBindWorkflow(const Object &workflow);
 Result video(Store &store, const LocalProviders::Provider &provider, const QString &prompt,
              const QString &preset, const Array &referenceMedia, const QString &resumeTaskId,
              const Transport &transport = {});
+Result telaVideo(Store &store, const LocalProviders::Provider &provider, const QString &prompt,
+                 const QString &preset, const Array &referenceMedia, const QString &resumeTaskId,
+                 const Transport &transport = {});
+Result audio(Store &store, const LocalProviders::Provider &provider, const QString &prompt,
+             const QString &voice = {}, double durationSeconds = 0.0, const Transport &transport = {});
 QString submitComfy(const LocalProviders::Provider &provider, const Object &workflow, const Transport &transport = {});
 Object bindComfyWorkflow(const Object &workflow, const Object &bindings, const Object &values);
 Result comfyuiImage(Store &store, const LocalProviders::Provider &provider, const QString &prompt,

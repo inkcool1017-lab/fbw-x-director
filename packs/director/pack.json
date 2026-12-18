@@ -1,0 +1,41 @@
+{
+  "schema": "fbwx-pack/1",
+  "id": "director",
+  "name": "Director 影视导演旗舰 Pack",
+  "version": "0.15.0",
+  "category": "director",
+  "description": "影视、短剧、广告全链路旗舰行业包：剧本拆解、资产一致性锁定、分镜首帧、视频生成（Wan3/Seedance/Tela H3）、音频 BYOK 与 EditPlan 成片交付。",
+  "capabilities": [
+    "media_generate",
+    "video_generate",
+    "audio_generate",
+    "workflow_run",
+    "qc_inspect",
+    "document_export",
+    "local_engine_bridge",
+    "remote_cluster_dispatch"
+  ],
+  "qc_defaults": {
+    "min_width": 1024,
+    "min_score": 0.78,
+    "max_attempts": 3
+  },
+  "skills": [
+    {
+      "id": "director-h3-prompt",
+      "title": "H3 电影级视频提示词与微肌肉演技控场",
+      "output_contract": "structured_shot_prompt"
+    },
+    {
+      "id": "director-consistency-lock",
+      "title": "角色四视图与跨镜锚点一致性校验",
+      "output_contract": "asset_anchor_bundle"
+    },
+    {
+      "id": "director-edit-export",
+      "title": "EditPlan 音画核验与字幕成片交付",
+      "output_contract": "verified_mp4_delivery"
+    }
+  ],
+  "workflows": []
+}

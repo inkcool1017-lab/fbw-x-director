@@ -1,0 +1,34 @@
+{
+  "schema": "fbwx-pack/1",
+  "id": "design",
+  "name": "Design 视觉与产品批量工厂 Pack",
+  "version": "0.15.0",
+  "category": "design",
+  "description": "面向设计工作室与品牌电商团队：品牌视觉 DNA 抽取、多画幅并行出图（本机 ComfyUI + 在线 H3 混合路由）与自动分辨率质检门禁。",
+  "capabilities": [
+    "media_generate",
+    "workflow_run",
+    "qc_inspect",
+    "document_export",
+    "local_engine_bridge",
+    "remote_cluster_dispatch"
+  ],
+  "qc_defaults": {
+    "min_width": 1280,
+    "min_score": 0.80,
+    "max_attempts": 3
+  },
+  "skills": [
+    {
+      "id": "design-brand-dna",
+      "title": "品牌主视觉 DNA 与布光规范抽取",
+      "output_contract": "style_dna_spec"
+    },
+    {
+      "id": "design-multi-ratio",
+      "title": "横竖屏多画幅批量延展与构图保护",
+      "output_contract": "batch_kv_pack"
+    }
+  ],
+  "workflows": []
+}

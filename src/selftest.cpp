@@ -7,6 +7,12 @@
 #include "image-production.h"
 #include "license.h"
 #include "local-provider.h"
+#include "engine-discovery.h"
+#include "onboarding-wizard.h"
+#include "workflow-engine.h"
+#include "pack-registry.h"
+#include "production-quality.h"
+#include "team-bundle.h"
 #include "local-media-adapter.h"
 #include "local-production-grant.h"
 #include "direction-review.h"
@@ -2776,6 +2782,12 @@ int runSelfTests(const QString &appRoot, const QString &skillRoot, const QString
     writeBytes(report, json(Object{{"running", "受保护媒体协议回归"}, {"checks", checks}}, true));
     appendChecks(protectedMediaTests(appRoot, skillRoot));
     appendChecks(LocalProviders::runTests());
+    appendChecks(EngineDiscovery::runTests());
+    appendChecks(OnboardingWizard::runTests());
+    appendChecks(WorkflowEngine::runTests());
+    appendChecks(PackRegistry::runTests());
+    appendChecks(ProductionQuality::runTests());
+    appendChecks(TeamBundle::runTests());
     appendChecks(LocalMedia::runTests());
     appendChecks(protectedGenerationTests(appRoot, skillRoot));
     appendChecks(LocalProductionGrant::tests());

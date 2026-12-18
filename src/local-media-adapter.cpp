@@ -155,6 +155,8 @@ Result video(Store &store, const LocalProviders::Provider &provider, const QStri
              const QString &preset, const Array &referenceMedia, const QString &resumeTaskId,
              const Transport &transport) {
     need(provider.output == "video", "当前线路不是视频线路");
+    if (provider.protocol == "tela")
+        return telaVideo(store, provider, prompt, preset, referenceMedia, resumeTaskId, transport);
     const auto key = LocalProviders::key(store, provider.id);
     need(!key.trimmed().isEmpty(), "请先在模型线路里配置 API key");
     const auto [size, ratio] = splitPreset(preset);
@@ -272,6 +274,149 @@ Result video(Store &store, const LocalProviders::Provider &provider, const QStri
     return result;
 }
 
+Result telaVideo(Store &store, const LocalProviders::Provider &provider, const QString &prompt,
+                 const QString &preset, const Array &referenceMedia, const QString &resumeTaskId,
+                 const Transport &transport) {
+    need(provider.protocol == "tela", "当前线路不是 Tela H3 协议");
+    const auto [size, ratio] = splitPreset(preset);
+    const auto clamped = LocalProviders::clampPrompt(provider, prompt);
+    need(!clamped.isEmpty(), "Tela 生成描述为空");
+    const auto apiKey = LocalProviders::key(store, provider.id);
+    ProtectedDirector::Headers headers;
+    headers["content-type"] = "application/json";
+    headers["accept"] = "application/json";
+    if (!apiKey.trimmed().isEmpty()) headers["authorization"] = "Bearer " + apiKey.trimmed().toUtf8();
+
+    const auto request = transport ? transport : realRequest;
+    const QString base = cleanBase(provider.baseUrl);
+    QString jobId = resumeTaskId.trimmed();
+    QString downloadUrl;
+
+    if (jobId.isEmpty()) {
+        Object body{{"preset", provider.model.isEmpty() ? QStringLiteral("h3-15sigma") : provider.model},
+                    {"prompt", clamped},
+                    {"size", size},
+                    {"aspect_ratio", ratio},
+                    {"audio", "generate"}};
+        if (!referenceMedia.isEmpty()) body["references"] = referenceMedia;
+        const auto submit = request("POST", QUrl(base + "/api/jobs"), json(body), headers);
+        need(submit.status >= 200 && submit.status < 300, responseError(submit));
+        const auto doc = QJsonDocument::fromJson(submit.body).object();
+        downloadUrl = doc["video_url"].toString(doc["output_url"].toString());
+        jobId = doc["job_id"].toString(doc["id"].toString());
+        need(!downloadUrl.isEmpty() || !jobId.isEmpty(), "Tela 服务未返回任务编号或成片地址");
+    }
+
+    QElapsedTimer timer;
+    timer.start();
+    while (downloadUrl.isEmpty()) {
+        const auto poll = request("GET", QUrl(base + "/api/jobs/" + jobId), {}, headers);
+        need(poll.status >= 200 && poll.status < 300, responseError(poll));
+        const auto doc = QJsonDocument::fromJson(poll.body).object();
+        const QString st = doc["status"].toString().toLower();
+        if (st == "completed" || st == "succeeded" || st == "done") {
+            downloadUrl = doc["video_url"].toString(doc["output_url"].toString());
+            if (!downloadUrl.isEmpty() && downloadUrl.startsWith('/')) downloadUrl = base + downloadUrl;
+            break;
+        }
+        if (st == "failed" || st == "error" || st == "cancelled") {
+            throw Failure(doc["error"].toString("Tela 渲染失败"));
+        }
+        if (transport && timer.elapsed() > 20000) break;
+        if (!transport) QThread::msleep(1500);
+    }
+
+    need(!downloadUrl.isEmpty(), "Tela 渲染超时或未返回成片地址");
+    const auto dl = request("GET", QUrl(downloadUrl), {}, headers);
+    need(dl.status >= 200 && dl.status < 300 && !dl.body.isEmpty(), "Tela 成片下载失败");
+    Result result;
+    result.providerId = provider.id;
+    result.model = provider.model;
+    result.size = size;
+    result.ratio = ratio;
+    result.encoding = "bytes";
+    result.bytes = dl.body;
+    result.mime = "video/mp4";
+    result.receipt = Object{{"provider_id", provider.id}, {"protocol", "tela"}, {"deployment", provider.deployment},
+                            {"model", provider.model}, {"task_id", jobId}, {"references", referenceMedia.size()}};
+    return result;
+}
+
+Result audio(Store &store, const LocalProviders::Provider &provider, const QString &prompt,
+             const QString &voice, double durationSeconds, const Transport &transport) {
+    need(provider.output == "audio", "当前线路不是音频线路");
+    need(provider.protocol == "openai-tts" || provider.protocol == "json-audio" || provider.protocol == "ace-music" ||
+             provider.protocol == "local-http",
+         "当前音频适配器尚未支持该协议：" + provider.protocol);
+    const auto clamped = LocalProviders::clampPrompt(provider, prompt);
+    need(!clamped.isEmpty(), "音频生成描述为空");
+    const auto apiKey = LocalProviders::key(store, provider.id);
+    if (LocalProviders::requiresKey(provider)) need(!apiKey.trimmed().isEmpty(), "请先在模型线路里配置音频 API key");
+
+    ProtectedDirector::Headers headers;
+    headers["content-type"] = "application/json";
+    if (!apiKey.trimmed().isEmpty()) {
+        if (provider.auth == "x-api-key") headers["x-api-key"] = apiKey.trimmed().toUtf8();
+        else headers["authorization"] = "Bearer " + apiKey.trimmed().toUtf8();
+    }
+
+    const QString base = cleanBase(provider.baseUrl);
+    const auto request = transport ? transport : realRequest;
+    QString path = "/v1/audio/generations";
+    Object body{{"model", provider.model}, {"prompt", clamped}};
+    if (provider.protocol == "openai-tts") {
+        path = base.endsWith("/v1") ? "/audio/speech" : "/v1/audio/speech";
+        body = Object{{"model", provider.model},
+                      {"input", clamped},
+                      {"voice", voice.trimmed().isEmpty() ? QStringLiteral("alloy") : voice.trimmed()},
+                      {"response_format", "mp3"}};
+    } else if (provider.protocol == "ace-music") {
+        path = "/api/generate";
+        body = Object{{"model", provider.model},
+                      {"prompt", clamped},
+                      {"duration", durationSeconds > 0.0 ? durationSeconds : 15.0}};
+    } else if (durationSeconds > 0.0) {
+        body["duration"] = durationSeconds;
+    }
+
+    const auto response = request("POST", QUrl(base + path), json(body), headers);
+    need(response.status >= 200 && response.status < 300, responseError(response));
+
+    Result result;
+    result.providerId = provider.id;
+    result.model = provider.model;
+    const QString ct = QString::fromLatin1(response.contentType).toLower();
+    if (provider.protocol == "openai-tts" || ct.startsWith("audio/")) {
+        need(!response.body.isEmpty(), "音频服务返回了空音频");
+        result.encoding = "bytes";
+        result.bytes = response.body;
+        result.mime = ct.contains("wav") ? "audio/wav" : "audio/mpeg";
+    } else {
+        const auto doc = QJsonDocument::fromJson(response.body).object();
+        QString urlStr = doc["audio_url"].toString(doc["url"].toString());
+        if (urlStr.isEmpty() && !doc["data"].toArray().isEmpty()) {
+            const auto first = doc["data"].toArray().first().toObject();
+            urlStr = first["url"].toString();
+            if (urlStr.isEmpty() && first["b64_json"].isString()) {
+                result.encoding = "base64";
+                result.bytes = decodeBase64(first["b64_json"].toString());
+            }
+        }
+        if (result.bytes.isEmpty() && !urlStr.isEmpty()) {
+            if (urlStr.startsWith('/')) urlStr = base + urlStr;
+            const auto dl = request("GET", QUrl(urlStr), {}, headers);
+            need(dl.status >= 200 && dl.status < 300 && !dl.body.isEmpty(), "音频成片下载失败");
+            result.encoding = "bytes";
+            result.bytes = dl.body;
+        }
+        need(!result.bytes.isEmpty(), "音频服务未返回可用音频数据");
+        result.mime = urlStr.endsWith(".wav", Qt::CaseInsensitive) ? "audio/wav" : "audio/mpeg";
+    }
+    result.receipt = Object{{"provider_id", provider.id}, {"protocol", provider.protocol},
+                            {"model", provider.model}, {"mime", result.mime}, {"bytes", double(result.bytes.size())}};
+    return result;
+}
+
 Object run(Store &store, Object &job, const Cancel &cancel, const Progress &progress, const Transport &transport) {
     const auto payload = job["payload"].toObject();
     const auto prepared = payload["protected_media"].toObject();
@@ -288,11 +433,15 @@ Object run(Store &store, Object &job, const Cancel &cancel, const Progress &prog
     need(!requestId.isEmpty() && !projectId.isEmpty(), "本地媒体任务缺少项目或编号");
     if (progress) progress("正在提交本地模型线路");
     const bool videoRoute = route.output == "video";
+    const bool audioRoute = route.output == "audio";
     Array referenceMedia;
     for (const auto &entry : prepared["references"].toArray()) referenceMedia.append(entry.toString());
     const auto resumeTask = job["video_task_id"].toString();
-    auto generated = videoRoute ? video(store, route, prompt, preset, referenceMedia, resumeTask, transport)
-                                : image(store, route, prompt, preset, "jpeg", transport);
+    auto generated = audioRoute
+                         ? audio(store, route, prompt, prepared["voice"].toString(),
+                                 prepared["duration"].toDouble(0.0), transport)
+                         : (videoRoute ? video(store, route, prompt, preset, referenceMedia, resumeTask, transport)
+                                       : image(store, route, prompt, preset, "jpeg", transport));
     QByteArray bytes = generated.bytes;
     if (generated.encoding == "url") {
         const auto request = transport ? transport : realRequest;
@@ -301,18 +450,20 @@ Object run(Store &store, Object &job, const Cancel &cancel, const Progress &prog
              "模型线路返回的图片下载失败");
         bytes = response.body;
     }
-    need(bytes.size() > 0, "模型线路没有返回图片");
+    need(bytes.size() > 0, "模型线路没有返回媒体内容");
     const auto sha = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
     QTemporaryDir directory;
     need(directory.isValid(), "无法创建本地生成临时目录");
-    const auto suffix = videoRoute ? ".mp4" : (generated.mime == "image/png" ? ".png" : ".jpg");
+    const auto suffix = audioRoute ? (generated.mime == "audio/wav" ? ".wav" : ".mp3")
+                                   : (videoRoute ? ".mp4" : (generated.mime == "image/png" ? ".png" : ".jpg"));
     const auto file = directory.filePath(QStringLiteral("generated") + suffix);
     {
         QFile output(file);
-        need(output.open(QIODevice::WriteOnly) && output.write(bytes) == bytes.size(), "本地生成图片写入失败");
+        need(output.open(QIODevice::WriteOnly) && output.write(bytes) == bytes.size(), "本地生成媒体写入失败");
     }
+    const QString mediaKind = audioRoute ? "audio" : (videoRoute ? "video" : "image");
     const auto medium = store.ingest(projectId, file,
-        Object{{"kind", videoRoute ? "video" : "image"}, {"mime", generated.mime}, {"name", "本地生成 · " + route.name}});
+        Object{{"kind", mediaKind}, {"mime", generated.mime}, {"name", "本地生成 · " + route.name}});
     job["submitted"] = true;
     job["external_id"] = requestId;
     if (videoRoute) job["video_task_id"] = generated.receipt["task_id"].toString();
@@ -321,9 +472,9 @@ Object run(Store &store, Object &job, const Cancel &cancel, const Progress &prog
     job["protected_media_receipt"] = Object{{"request_id", requestId}, {"status", "completed"},
         {"job", Object{{"state", "completed"}}}};
     store.putJob(job);
-    if (progress) progress(videoRoute ? "本地模型已生成视频" : "本地模型已生成图片");
+    if (progress) progress(audioRoute ? "本地模型已生成音频" : (videoRoute ? "本地模型已生成视频" : "本地模型已生成图片"));
     return Object{{"file", file}, {"sha256", sha}, {"mime", generated.mime},
-                  {"kind", videoRoute ? "video" : "image"},
+                  {"kind", mediaKind},
                   {"media_id", medium["id"]}, {"size", double(bytes.size())},
                   {"request_id", requestId}, {"candidate_index", 0},
                   {"etag", "\"local-" + sha.left(16) + "\""},
@@ -757,7 +908,96 @@ Array runTests() {
         const auto info = LocalMedia::testLocalLlm(provider, transport);
         need(info["models"].toArray().size() == 2 && info["models"].toArray().first() == "qwen2.5:32b",
              "本地 LLM 模型列表解析失败");
-    });    test("删除项目清理项目、媒体与任务", [&] {
+    });    test("Tela H3 本地与远程服务器协议支持参考图提交、轮询与下载", [&] {
+        LocalProviders::Provider p;
+        p.id = "remote-tela";
+        p.name = "团队 Tela 渲染机";
+        p.protocol = "tela";
+        p.baseUrl = "http://192.168.1.100:17860";
+        p.model = "h3-15sigma";
+        p.output = "video";
+        p.deployment = "remote_server";
+        p.modes = {"text", "image"};
+        int polls = 0;
+        const auto transport = [&](const QByteArray &method, const QUrl &url, const QByteArray &body,
+                                   const ProtectedDirector::Headers &) {
+            ProtectedDirector::Response r;
+            if (method == "POST" && url.path() == "/api/jobs") {
+                const auto req = QJsonDocument::fromJson(body).object();
+                need(req["references"].toArray().size() == 2, "Tela 未透传角色参考图");
+                r.status = 200;
+                r.body = R"({"job_id":"tela-99"})";
+            } else if (method == "GET" && url.path() == "/api/jobs/tela-99") {
+                ++polls;
+                r.status = 200;
+                r.body = polls == 1 ? R"({"status":"running"})"
+                                    : R"({"status":"completed","video_url":"/outputs/tela-99.mp4"})";
+            } else if (method == "GET" && url.path() == "/outputs/tela-99.mp4") {
+                r.status = 200;
+                r.body = "MP4-TELA-BYTES";
+            } else {
+                r.status = 404;
+            }
+            return r;
+        };
+        const auto res = LocalMedia::video(store, p, "雨夜镜头", "720p-16_9", Array{"ref-1.png", "ref-2.png"}, {}, transport);
+        need(res.bytes == "MP4-TELA-BYTES" && res.receipt["task_id"] == "tela-99" && polls == 2,
+             "Tela H3 视频轮询或下载失败");
+    });
+    test("音频 BYOK 适配器支持 OpenAI TTS 与 ACE Music 协议并可直入媒体库", [&] {
+        LocalProviders::Provider tts;
+        tts.id = "byok-tts";
+        tts.name = "配音线路";
+        tts.protocol = "openai-tts";
+        tts.baseUrl = "https://tts.example/v1";
+        tts.model = "gpt-4o-mini-tts";
+        tts.output = "audio";
+        tts.modes = {"text"};
+        auto all = LocalProviders::load(store);
+        all.append(tts.toJson());
+        need(LocalProviders::save(store, all), "保存 TTS 线路失败");
+        need(LocalProviders::setKey(store, "byok-tts", "tts-secret"), "保存 TTS 密钥失败");
+
+        const auto ttsTransport = [](const QByteArray &method, const QUrl &url, const QByteArray &,
+                                     const ProtectedDirector::Headers &headers) {
+            need(method == "POST" && url.path() == "/v1/audio/speech", "TTS 路径错误");
+            need(headers.value("authorization") == "Bearer tts-secret", "TTS 鉴权头缺失");
+            ProtectedDirector::Response r;
+            r.status = 200;
+            r.contentType = "audio/mpeg";
+            r.body = "ID3-MP3-DATA";
+            return r;
+        };
+        const auto ttsRes = LocalMedia::audio(store, tts, "这是一句电影旁白", "nova", 0.0, ttsTransport);
+        need(ttsRes.bytes == "ID3-MP3-DATA" && ttsRes.mime == "audio/mpeg", "TTS 音频返回异常");
+
+        LocalProviders::Provider music;
+        music.id = "local-ace-music";
+        music.name = "本机 ACE Music";
+        music.protocol = "ace-music";
+        music.baseUrl = "http://127.0.0.1:7865";
+        music.model = "ace-step-v1";
+        music.output = "audio";
+        music.deployment = "local";
+        music.modes = {"text"};
+        const auto musicTransport = [](const QByteArray &method, const QUrl &url, const QByteArray &,
+                                       const ProtectedDirector::Headers &) {
+            ProtectedDirector::Response r;
+            if (method == "POST" && url.path() == "/api/generate") {
+                r.status = 200;
+                r.body = R"({"audio_url":"/files/bgm.wav"})";
+            } else if (method == "GET" && url.path() == "/files/bgm.wav") {
+                r.status = 200;
+                r.body = "RIFF-WAV-BGM";
+            } else {
+                r.status = 404;
+            }
+            return r;
+        };
+        const auto bgmRes = LocalMedia::audio(store, music, "赛博雨夜环境合成器配乐", {}, 15.0, musicTransport);
+        need(bgmRes.bytes == "RIFF-WAV-BGM" && bgmRes.mime == "audio/wav", "ACE Music BGM 下载异常");
+    });
+    test("删除项目清理项目、媒体与任务", [&] {
         const auto project = store.create("删除测试项目");
         const auto id = project["id"].toString();
         const auto file = directory.filePath("delete-test.jpg");

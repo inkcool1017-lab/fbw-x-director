@@ -2,95 +2,46 @@
 
 [中文](ARCHITECTURE.md) | [English](ARCHITECTURE.en.md)
 
-FBW-X Director 由五个边界清晰的部分组成：
+FBW-X OS 采用**本地优先、三模混合算力融合、声明式工作流驱动**的通用 Agent 操作系统架构，由六个边界清晰的核心层次组成：
 
-## 1. Desktop
+## 1. Desktop & Studio Workbench（Qt 6 / C++20）
 
-Qt 6 / C++20 应用，负责：
+- **项目档案与导演台**：`src/window.cpp`、`src/archive.cpp`、`src/stages.cpp`、`src/canvas.cpp`
+- **60 秒快速上手向导**：`src/onboarding-wizard.cpp`（硬件体检 → 自动发现本机/远程引擎 → 预设一键接入 → 行业开箱示例工程）
+- **可视化工作流编排台**：`src/workflow-studio.cpp`（SOP 模板库、拓扑选择、增量缓存状态、质检评分与单点重跑）
+- **H3 / Tela 创作工作台**：`src/h3-workbench.cpp`（支持本机自动拉起与远程/云端 Tela 服务器接入）
+- **行业 Pack 与工作室团队中心**：`src/team-center-dialog.cpp`（Pack 启停/安装、零私钥 `.fbwx-team` 同步、效能质量看板）
 
-- 项目、资产、分镜、镜头画布、制作队列、媒体库
-- 模型线路设置与凭据管理
-- 本地导演对话与任务状态
-- 静态更新检查与安装
+## 2. Hybrid Compute Fabric & Adaptive Router（三模混合算力底座）
 
-关键源码：
+统一管理 **在线模型 API (`online`) / 本机免费引擎 (`local`) / 云端与内网私有服务器 (`remote_server`)**：
 
-- `src/window.cpp`、`src/window-startup.cpp`：主窗口、启动路径
-- `src/store.cpp`：SQLite 项目、历史、媒体、任务、画布
-- `src/native-protected-media.cpp`：媒体任务执行与线路分流
-- `src/local-provider.cpp`：本地线路、DPAPI 密钥、模型目录
-- `src/provider-settings-dialog.cpp`：模型线路 UI
-- `src/local-media-adapter.cpp`：H3 直连、ComfyUI 适配
-- `src/updater.cpp`：`fbwx-update/2` 静态更新
+- `src/local-provider.cpp`：线路注册、DPAPI 本地密钥密封、15 套开箱预设、**EWMA 延迟遥测 + 连续失败熔断器 + 循环保护主备回退链 (`routeChain`)**、零私钥模板导入导出
+- `src/engine-discovery.cpp`：并行自动探测本机 GPU/FFmpeg/Tela CLI 以及 Ollama (`:11434`)、LM Studio (`:1234`)、Strata (`:8080`)、ComfyUI (`:8188`)、Tela Studio (`:17860`) 与远程服务器节点，给出智能拓扑建议并一键纳管
+- `src/local-media-adapter.cpp`：支持图片（`json-media` / `comfyui` / `openai-images`）、视频（`wan3` / `seedance` / `tela` 本地与远程）、音频 BYOK（`openai-tts` / `json-audio` / `ace-music`）与本地 LLM
 
-## 2. Director Runtime
+## 3. Declarative Workflow & Self-Healing QC Engine（工作流与质检自愈引擎）
 
-本地 harness 负责一轮导演任务：
+- `src/workflow-engine.cpp`（`fbwx-workflow/1`）：
+  - **DAG 拓扑调度与环路拦截**（Kahn 算法校验）
+  - **内容寻址增量缓存**：按节点输入、模型指纹与上游摘要计算 SHA-256，未改动子图 0ms 复用，单点修改只重算受影响下游
+  - **质量门禁驱动闭环自愈**：节点产出不满足分辨率/时长/结构/分数阈值时，自动记录降级遥测、注入结构化批评反馈并沿 `routeChain` 升级至高阶线路重试
+  - **人工审批门禁 (`human_gate`) 与独立分支故障隔离**
 
-- 读取用户 LLM profile
-- 组装项目上下文
-- 调用工具
-- 把工具回执写回本地任务
-- 失败后重试或恢复
+## 4. Industry Pack OS Substrate（行业 Pack 与能力沙箱）
 
-用户 LLM 未配置时回退到内置线路；配置后直接使用用户端点。
+- `src/pack-registry.cpp`（`fbwx-pack/1`）+ `packs/`：
+  - 内置官方三大 Pack：`director`（影视旗舰）、`design`（视觉设计批产）、`research-office`（通用研究与办公）
+  - 支持声明式能力白名单沙箱校验、目录一键安装、启停隔离与跨 Pack 技能/工作流聚合
 
-## 3. Provider Adapters
+## 5. Production Quality & Team Governance（提质闭环与工作室协同）
 
-一条线路是一个独立配置对象：
+- `src/production-quality.cpp`：跨镜资产一致性锚点自动解析（角色采用图 + 锁定 Seed + StyleDNA 指纹）、规范 SRT 字幕生成与重叠校验、多轨对白优先 BGM 自动闪避 (`sidechaincompress`) 与 `-14 LUFS` 响度混音滤镜图
+- `src/edit-plan.cpp`：基于 `ffmpeg` 的严格音视频 SHA-256 核验与题卡渲染
+- `src/team-bundle.cpp`：`.fbwx-team.json` 团队标准配置包（强制递归零私钥脱敏）、审片状态机（`draft` → `in_review` → `changes_requested` → `approved`）与效能质量看板
 
-```json
-{
-  "id": "local-h3",
-  "name": "我的 H3",
-  "protocol": "json-media",
-  "base_url": "https://provider.example",
-  "model": "minimax-h3-image",
-  "output": "image",
-  "modes": ["text"],
-  "ratios": ["16:9", "9:16"],
-  "sizes": ["1k", "2k"],
-  "prompt_max": 900,
-  "max_references": 3
-}
-```
+## 6. Storage & Server Deployment（本地工程库与私有集群部署）
 
-已实现协议：
-
-- `json-media`：提交/同步返回图片，H3 使用
-- `comfyui`：workflow + `/prompt` / `/history` / `/view`
-- `openai-images`：OpenAI 兼容图片
-- `openai-chat` / `anthropic-messages`：导演 LLM
-- `ollama` / `lmstudio`：本地 LLM
-
-## 4. Storage
-
-- SQLite：`production.sqlite3`
-- 媒体文件：`media/`
-- 导出：`exports/`
-- 凭据：Windows DPAPI 加密后写入 `settings`
-
-项目删除会清理项目、历史、媒体、任务、画布与对应媒体文件。
-
-## 5. Distribution
-
-- 完整安装包：新用户
-- 精简在线包：已有用户更新
-- `fbwx-update/2`：无签名静态 JSON，分块 SHA-256
-- 旧登录版：独立签名接口，不随 BYOK 版变更
-
-## 数据流
-
-```
-用户描述
-  → 导演对话 / 项目上下文
-  → 本地 harness（用户 LLM）
-  → Provider Adapter
-  → 供应商或本机 ComfyUI
-  → 结果下载
-  → 本地媒体库
-  → 项目资产 / 分镜 / 制作队列
-```
-
-全程不经过 FBW-X 云网关。更新检查是唯一默认访问 `frivolous.top` 的静态请求。
-
+- **本地工程库**：SQLite WAL (`production.sqlite3`) + `media/` + `exports/` + DPAPI 加密凭据
+- **私有/云端部署套件**：`deploy/` 提供 Linux GPU Docker Compose 与 Windows 工作室显卡机一键局域网共享脚本
+- **静态更新**：`fbwx-update/2` 无签名静态更新，严格保持旧登录版签名通道独立兼容

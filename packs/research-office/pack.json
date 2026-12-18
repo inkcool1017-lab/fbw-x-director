@@ -1,0 +1,33 @@
+{
+  "schema": "fbwx-pack/1",
+  "id": "research-office",
+  "name": "Research & Office 通用研究办公 Pack",
+  "version": "0.15.0",
+  "category": "research",
+  "description": "面向个人与公司团队的通用 Agent 行业包：资料归纳、结构化研报撰写、信息图视觉化生成与标准交付包输出。",
+  "capabilities": [
+    "media_generate",
+    "workflow_run",
+    "qc_inspect",
+    "document_export",
+    "workspace_read",
+    "workspace_write"
+  ],
+  "qc_defaults": {
+    "min_score": 0.75,
+    "max_attempts": 2
+  },
+  "skills": [
+    {
+      "id": "office-deep-brief",
+      "title": "多源资料归纳与可执行决策简报",
+      "output_contract": "executive_brief_md"
+    },
+    {
+      "id": "office-infographic",
+      "title": "数据图表与汇报封面视觉化生成",
+      "output_contract": "presentation_visuals"
+    }
+  ],
+  "workflows": []
+}

@@ -1,6 +1,8 @@
-﻿#pragma once
+#pragma once
 #include "archive.h"
 #include "agent-workbench.h"
+#include "h3-workbench.h"
+#include "workflow-studio.h"
 #include "engine.h"
 #include "canvas.h"
 #include "updater.h"
@@ -152,8 +154,13 @@ class Window : public QMainWindow {
     void positionStatusToast();
     Archive *archive_ = nullptr;
     AgentWorkbench *agentWorkbench_ = nullptr;
+    H3Workbench *h3Workbench_ = nullptr;
+    WorkflowStudio *workflowStudio_ = nullptr;
     QString agentAccountEpoch_;
     void openAgentWorkbench();
+    void openH3Workbench();
+    void openWorkflowStudio();
+    void openOnboardingWizard();
     QComboBox *projectPicker_ = nullptr, *modelPicker_ = nullptr;
     QPushButton *videoModelButton_ = nullptr;
     QPushButton *workspacePermissionButton_ = nullptr;

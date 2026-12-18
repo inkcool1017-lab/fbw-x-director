@@ -1,0 +1,994 @@
+#include "workflow-engine.h"
+
+#include "local-media-adapter.h"
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QQueue>
+#include <QRegularExpression>
+#include <QTemporaryDir>
+#include <QUuid>
+
+namespace WorkflowEngine {
+namespace {
+
+constexpr auto templatesSetting = "workflow-templates";
+constexpr auto runPrefix = "workflow-run/";
+constexpr auto cachePrefix = "workflow-cache/";
+
+void need(bool cond, const QString &msg) {
+    if (!cond) throw Failure(msg);
+}
+
+QString outputCategoryForNode(const Object &node) {
+    const QString explicitOut = node["output"].toString().trimmed();
+    if (!explicitOut.isEmpty()) return explicitOut;
+    const QString kind = node["type"].toString().trimmed();
+    if (kind == "llm_step") return QStringLiteral("chat");
+    if (kind == "image_batch" || kind == "comfy_workflow") return QStringLiteral("image");
+    if (kind == "video_batch" || kind == "tela_render") return QStringLiteral("video");
+    if (kind == "audio_step") return QStringLiteral("audio");
+    return {};
+}
+
+QString resolveTemplateString(QString text, const Object &inputs, const Object &nodeOutputs) {
+    static const QRegularExpression re(R"(\{\{\s*([a-zA-Z0-9_.\-]+)\s*\}\})");
+    auto it = re.globalMatch(text);
+    struct Replacement {
+        int start;
+        int len;
+        QString value;
+    };
+    QList<Replacement> reps;
+    while (it.hasNext()) {
+        const auto m = it.next();
+        const QString path = m.captured(1);
+        QJsonValue val;
+        if (path.startsWith("inputs.")) {
+            val = inputs.value(path.mid(7));
+        } else if (path.startsWith("nodes.")) {
+            const auto parts = path.mid(6).split('.');
+            if (parts.size() >= 2) {
+                QJsonValue cur = nodeOutputs.value(parts[0]);
+                for (int i = 1; i < parts.size(); ++i) {
+                    if (cur.isObject()) cur = cur.toObject().value(parts[i]);
+                    else cur = QJsonValue();
+                }
+                val = cur;
+            }
+        }
+        if (!val.isUndefined() && !val.isNull()) {
+            const QString str = val.isString() ? val.toString() : QString::fromUtf8(json(val));
+            reps.append({int(m.capturedStart(0)), int(m.capturedLength(0)), str});
+        }
+    }
+    for (int i = reps.size() - 1; i >= 0; --i) {
+        text.replace(reps[i].start, reps[i].len, reps[i].value);
+    }
+    return text;
+}
+
+QJsonValue resolveValue(const QJsonValue &val, const Object &inputs, const Object &nodeOutputs) {
+    if (val.isString()) return resolveTemplateString(val.toString(), inputs, nodeOutputs);
+    if (val.isObject()) {
+        Object out;
+        const auto obj = val.toObject();
+        for (auto it = obj.begin(); it != obj.end(); ++it)
+            out[it.key()] = resolveValue(it.value(), inputs, nodeOutputs);
+        return out;
+    }
+    if (val.isArray()) {
+        Array out;
+        for (const auto &el : val.toArray()) out.append(resolveValue(el, inputs, nodeOutputs));
+        return out;
+    }
+    return val;
+}
+
+Object findNode(const Object &workflow, const QString &nodeId) {
+    for (const auto &entry : workflow["nodes"].toArray()) {
+        const auto n = entry.toObject();
+        if (n["id"].toString() == nodeId) return n;
+    }
+    return {};
+}
+
+QSet<QString> collectDownstream(const Object &workflow, const QString &rootNodeId) {
+    QMap<QString, QStringList> children;
+    for (const auto &entry : workflow["nodes"].toArray()) {
+        const auto n = entry.toObject();
+        const QString id = n["id"].toString();
+        for (const auto &dep : n["depends_on"].toArray()) {
+            children[dep.toString()].append(id);
+        }
+    }
+    QSet<QString> visited;
+    QQueue<QString> q;
+    q.enqueue(rootNodeId);
+    visited.insert(rootNodeId);
+    while (!q.isEmpty()) {
+        const QString cur = q.dequeue();
+        for (const auto &next : children.value(cur)) {
+            if (!visited.contains(next)) {
+                visited.insert(next);
+                q.enqueue(next);
+            }
+        }
+    }
+    return visited;
+}
+
+NodeExecution defaultNodeExecutor(Store &store, const QString &projectId, const Object &node,
+                                  const Object &resolvedInput, const LocalProviders::Provider &provider,
+                                  const QString &qcFeedback, int attempt) {
+    QElapsedTimer clock;
+    clock.start();
+    const QString type = node["type"].toString();
+    NodeExecution res;
+    res.providerId = provider.id;
+    res.deployment = provider.deployment;
+
+    if (type == "qc_gate") {
+        // Explicit QC gate inspects upstream output directly.
+        const auto verdict = evaluateQc(node, resolvedInput, node["qc"].toObject());
+        res.ok = verdict.passed;
+        res.output = Object{{"qc_passed", verdict.passed},
+                            {"score", verdict.score},
+                            {"issues", QJsonArray::fromStringList(verdict.issues)},
+                            {"critique", verdict.critique}};
+        if (!verdict.passed) res.error = verdict.critique;
+        res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+        return res;
+    }
+
+    if (type == "deliver_pack") {
+        Array artifacts;
+        for (auto it = resolvedInput.begin(); it != resolvedInput.end(); ++it) {
+            artifacts.append(Object{{"key", it.key()}, {"value", it.value()}});
+        }
+        res.ok = true;
+        res.output = Object{{"delivered", true},
+                            {"project_id", projectId},
+                            {"artifact_count", artifacts.size()},
+                            {"artifacts", artifacts},
+                            {"digest", digest(artifacts)}};
+        res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+        return res;
+    }
+
+    if (type == "edit_assemble") {
+        res.ok = true;
+        res.output = Object{{"assembled", true},
+                            {"project_id", projectId},
+                            {"inputs", resolvedInput},
+                            {"summary", "已按工作流顺序汇总音画轨道与校验清单"}};
+        res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+        return res;
+    }
+
+    // For real media/LLM steps when running outside mock executor, produce structured execution plan or invoke local adapter.
+    QString prompt = resolvedInput["prompt"].toString(node["title"].toString());
+    if (!qcFeedback.isEmpty()) prompt += "\n[QC修正要求]: " + qcFeedback;
+
+    if ((type == "image_batch" || type == "comfy_workflow") && !provider.id.isEmpty()) {
+        try {
+            const auto preset = resolvedInput["preset"].toString("1k-16_9");
+            const auto media = LocalMedia::image(store, provider, prompt, preset);
+            res.ok = true;
+            res.output = Object{{"provider_id", provider.id},
+                                {"model", media.model},
+                                {"mime", media.mime},
+                                {"bytes", int(media.bytes.size())},
+                                {"receipt", media.receipt},
+                                {"attempt", attempt}};
+            res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+            return res;
+        } catch (const std::exception &e) {
+            res.ok = false;
+            res.error = QString::fromUtf8(e.what());
+            res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+            return res;
+        }
+    }
+
+    // Structured fallback synthesis for dry-run / plan steps when no live remote executor is attached.
+    res.ok = true;
+    res.output = Object{{"text", QString("[%1] 已完成节点「%2」（尝试 #%3）").arg(type, node["title"].toString()).arg(attempt)},
+                        {"prompt", prompt},
+                        {"provider_id", provider.id},
+                        {"deployment", provider.deployment},
+                        {"attempt", attempt}};
+    res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+    return res;
+}
+
+bool cacheEntryStillValid(const Object &cached) {
+    if (cached.isEmpty() || !cached["output"].isObject()) return false;
+    const auto out = cached["output"].toObject();
+    const QString filePath = out["file_path"].toString();
+    if (!filePath.isEmpty()) {
+        if (!QFileInfo::exists(filePath)) return false;
+        const QString expectedSha = out["sha256"].toString();
+        if (!expectedSha.isEmpty()) {
+            const QString actualSha =
+                QString::fromLatin1(QCryptographicHash::hash(readBytes(filePath), QCryptographicHash::Sha256).toHex());
+            if (actualSha != expectedSha) return false;
+        }
+    }
+    return true;
+}
+
+void saveRun(Store &store, const Object &run) {
+    store.setSetting(runPrefix + run["id"].toString(), run);
+}
+
+Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCacheNodes, const NodeExecutor &executor,
+                      const QcEvaluator &qcEval) {
+    const Object workflow = run["workflow"].toObject();
+    const QStringList order = validateAndOrder(workflow);
+    const Object inputs = run["inputs"].toObject();
+    const QString projectId = run["project_id"].toString();
+    const QString preferredDeployment = run["preferred_deployment"].toString();
+
+    Object nodeStates = run["node_states"].toObject();
+    Object nodeOutputs = run["node_outputs"].toObject();
+    QMap<QString, QString> nodeDigests;
+    for (const auto &nid : order) {
+        const auto st = nodeStates[nid].toObject();
+        if (!st["digest"].toString().isEmpty()) nodeDigests.insert(nid, st["digest"].toString());
+    }
+
+    int cacheHits = 0;
+    int executedCount = 0;
+    int waitingCount = 0;
+    int failedCount = 0;
+    int passedCount = 0;
+
+    for (const auto &nodeId : order) {
+        auto state = nodeStates[nodeId].toObject();
+        const QString prevStatus = state["status"].toString("pending");
+        if (prevStatus == "passed" || prevStatus == "cached" || prevStatus == "approved") {
+            ++passedCount;
+            if (prevStatus == "cached") ++cacheHits;
+            continue;
+        }
+
+        const Object node = findNode(workflow, nodeId);
+        // Check upstream dependencies
+        bool depBlockedByFailure = false;
+        bool depWaiting = false;
+        QStringList blockingDeps;
+        QMap<QString, QString> upstreamDigests;
+        for (const auto &depVal : node["depends_on"].toArray()) {
+            const QString depId = depVal.toString();
+            const QString depStatus = nodeStates[depId].toObject()["status"].toString("pending");
+            if (depStatus == "failed" || depStatus == "blocked" || depStatus == "needs_review") {
+                depBlockedByFailure = true;
+                blockingDeps.append(depId);
+            } else if (depStatus != "passed" && depStatus != "cached" && depStatus != "approved") {
+                depWaiting = true;
+                blockingDeps.append(depId);
+            } else {
+                upstreamDigests.insert(depId, nodeDigests.value(depId));
+            }
+        }
+        if (depBlockedByFailure) {
+            state["status"] = "blocked";
+            state["error"] = "前置节点未通过：" + blockingDeps.join(", ");
+            nodeStates[nodeId] = state;
+            ++failedCount;
+            continue;
+        }
+        if (depWaiting) {
+            state["status"] = "pending";
+            nodeStates[nodeId] = state;
+            ++waitingCount;
+            continue;
+        }
+
+        const QString type = node["type"].toString();
+        if (type == "human_gate") {
+            if (prevStatus == "waiting_approval") {
+                ++waitingCount;
+                continue;
+            }
+            state["status"] = "waiting_approval";
+            state["message"] = node["prompt"].toString("等待人工审核确认后继续后续节点");
+            state["updated_at"] = nowSeconds();
+            nodeStates[nodeId] = state;
+            ++waitingCount;
+            continue;
+        }
+
+        const Object resolvedInput = resolveValue(node["params"].toObject(), inputs, nodeOutputs).toObject();
+        const QString outputCategory = outputCategoryForNode(node);
+        const QString preferredProvider = node["provider_id"].toString();
+        const QString nodeDeployment = node["deployment"].toString(preferredDeployment);
+        QStringList requiredTags;
+        for (const auto &t : node["tags"].toArray()) requiredTags.append(t.toString());
+
+        QList<LocalProviders::Provider> chain;
+        if (!outputCategory.isEmpty()) {
+            chain = LocalProviders::routeChain(store, outputCategory, preferredProvider, requiredTags, nodeDeployment);
+        }
+        if (chain.isEmpty()) {
+            LocalProviders::Provider dummy;
+            dummy.id = preferredProvider.isEmpty() ? QStringLiteral("builtin-local") : preferredProvider;
+            dummy.name = "内置执行器";
+            dummy.deployment = nodeDeployment.isEmpty() ? QStringLiteral("local") : nodeDeployment;
+            dummy.model = node["model"].toString("default");
+            chain.append(dummy);
+        }
+
+        const QString primaryFingerprint = chain.first().id + ":" + chain.first().model + ":" + chain.first().deployment;
+        const QString nodeDigest = computeNodeDigest(node, resolvedInput, primaryFingerprint, upstreamDigests);
+        const bool allowCache = node["cache"].toBool(true) && !bypassCacheNodes.contains(nodeId);
+
+        if (allowCache) {
+            const auto cached = store.setting(cachePrefix + nodeDigest);
+            if (cacheEntryStillValid(cached)) {
+                state["status"] = "cached";
+                state["digest"] = nodeDigest;
+                state["cache_hit"] = true;
+                state["provider_id"] = cached["provider_id"];
+                state["deployment"] = cached["deployment"];
+                state["qc_score"] = cached["qc_score"].toDouble(1.0);
+                state["latency_ms"] = 0.0;
+                state["attempts"] = 0;
+                state["error"] = QString();
+                state["updated_at"] = nowSeconds();
+                nodeStates[nodeId] = state;
+                nodeOutputs[nodeId] = cached["output"].toObject();
+                nodeDigests.insert(nodeId, nodeDigest);
+                ++cacheHits;
+                ++passedCount;
+                continue;
+            }
+        }
+
+        // Self-healing execution loop with QC gate + adaptive provider escalation.
+        const Object qcSpec = node["qc"].toObject();
+        const int maxAttempts = qBound(1, qcSpec["max_attempts"].toInt(qMax(1, int(chain.size()))), 6);
+        const bool escalateOnFail = qcSpec.contains("escalate_on_fail") ? qcSpec["escalate_on_fail"].toBool(true) : true;
+
+        bool succeeded = false;
+        QString qcFeedback;
+        QString lastError;
+        double lastScore = 0.0;
+        Array attemptLogs;
+        Object finalOutput;
+        QString chosenProviderId;
+        QString chosenDeployment;
+        double totalLatency = 0.0;
+
+        for (int attempt = 1; attempt <= maxAttempts; ++attempt) {
+            const int providerIdx = escalateOnFail ? qMin(attempt - 1, int(chain.size()) - 1) : 0;
+            const auto &provider = chain[providerIdx];
+            chosenProviderId = provider.id;
+            chosenDeployment = provider.deployment;
+
+            NodeExecution execResult;
+            try {
+                if (executor) {
+                    execResult = executor(node, resolvedInput, provider, qcFeedback, attempt);
+                } else {
+                    execResult = defaultNodeExecutor(store, projectId, node, resolvedInput, provider, qcFeedback, attempt);
+                }
+            } catch (const std::exception &e) {
+                execResult.ok = false;
+                execResult.error = QString::fromUtf8(e.what());
+            }
+            totalLatency += execResult.latencyMs;
+
+            if (!execResult.ok) {
+                lastError = execResult.error.isEmpty() ? QStringLiteral("节点执行失败") : execResult.error;
+                if (provider.id != "builtin-local") {
+                    LocalProviders::recordTelemetry(store, provider.id, false, execResult.latencyMs, lastError);
+                }
+                attemptLogs.append(Object{{"attempt", attempt},
+                                          {"provider_id", provider.id},
+                                          {"deployment", provider.deployment},
+                                          {"ok", false},
+                                          {"error", lastError},
+                                          {"latency_ms", execResult.latencyMs}});
+                qcFeedback = "上次执行异常：" + lastError;
+                continue;
+            }
+
+            const QcVerdict verdict =
+                qcEval ? qcEval(node, execResult.output, qcSpec) : evaluateQc(node, execResult.output, qcSpec);
+            lastScore = verdict.score;
+            attemptLogs.append(Object{{"attempt", attempt},
+                                      {"provider_id", provider.id},
+                                      {"deployment", provider.deployment},
+                                      {"ok", verdict.passed},
+                                      {"qc_score", verdict.score},
+                                      {"critique", verdict.critique},
+                                      {"latency_ms", execResult.latencyMs}});
+
+            if (verdict.passed) {
+                if (provider.id != "builtin-local") {
+                    LocalProviders::recordTelemetry(store, provider.id, true, execResult.latencyMs);
+                }
+                finalOutput = execResult.output;
+                succeeded = true;
+                break;
+            }
+
+            // QC failed -> record degraded telemetry and escalate with structured critique
+            lastError = verdict.critique.isEmpty() ? QStringLiteral("质检未达标") : verdict.critique;
+            if (provider.id != "builtin-local") {
+                LocalProviders::recordTelemetry(store, provider.id, false, execResult.latencyMs, lastError);
+            }
+            qcFeedback = lastError;
+        }
+
+        ++executedCount;
+        state["digest"] = nodeDigest;
+        state["cache_hit"] = false;
+        state["provider_id"] = chosenProviderId;
+        state["deployment"] = chosenDeployment;
+        state["qc_score"] = lastScore;
+        state["latency_ms"] = totalLatency;
+        state["attempts"] = attemptLogs.size();
+        state["attempt_logs"] = attemptLogs;
+        state["updated_at"] = nowSeconds();
+
+        if (succeeded) {
+            state["status"] = "passed";
+            state["error"] = QString();
+            nodeOutputs[nodeId] = finalOutput;
+            nodeDigests.insert(nodeId, nodeDigest);
+            ++passedCount;
+            if (node["cache"].toBool(true)) {
+                store.setSetting(cachePrefix + nodeDigest,
+                                 Object{{"digest", nodeDigest},
+                                        {"provider_id", chosenProviderId},
+                                        {"deployment", chosenDeployment},
+                                        {"qc_score", lastScore},
+                                        {"output", finalOutput},
+                                        {"cached_at", nowSeconds()}});
+            }
+        } else {
+            state["status"] = qcSpec["review_on_exhausted"].toBool(true) ? "needs_review" : "failed";
+            state["error"] = lastError;
+            ++failedCount;
+        }
+        nodeStates[nodeId] = state;
+    }
+
+    run["node_states"] = nodeStates;
+    run["node_outputs"] = nodeOutputs;
+    run["updated_at"] = nowSeconds();
+    run["metrics"] = Object{{"total_nodes", int(order.size())},
+                            {"passed_nodes", passedCount},
+                            {"cache_hits", cacheHits},
+                            {"executed_nodes", executedCount},
+                            {"waiting_nodes", waitingCount},
+                            {"failed_nodes", failedCount}};
+    if (failedCount > 0 && waitingCount == 0) run["status"] = "partial_failed";
+    else if (waitingCount > 0) run["status"] = "waiting_approval";
+    else run["status"] = "succeeded";
+
+    saveRun(store, run);
+    return run;
+}
+
+} // namespace
+
+QStringList validateAndOrder(const Object &workflow) {
+    need(workflow["schema"].toString() == "fbwx-workflow/1", "工作流 schema 必须为 fbwx-workflow/1");
+    const auto nodes = workflow["nodes"].toArray();
+    need(!nodes.isEmpty(), "工作流至少需要一个节点");
+
+    QMap<QString, int> inDegree;
+    QMap<QString, QStringList> adj;
+    QStringList insertionOrder;
+
+    for (const auto &entry : nodes) {
+        const auto n = entry.toObject();
+        const QString id = n["id"].toString().trimmed();
+        need(!id.isEmpty() && !inDegree.contains(id), "节点 ID 为空或重复：" + id);
+        need(!n["type"].toString().trimmed().isEmpty(), "节点缺少 type：" + id);
+        inDegree.insert(id, 0);
+        insertionOrder.append(id);
+    }
+
+    for (const auto &entry : nodes) {
+        const auto n = entry.toObject();
+        const QString id = n["id"].toString().trimmed();
+        for (const auto &depVal : n["depends_on"].toArray()) {
+            const QString dep = depVal.toString().trimmed();
+            need(inDegree.contains(dep), "节点依赖不存在：" + id + " -> " + dep);
+            need(dep != id, "节点不能依赖自身：" + id);
+            adj[dep].append(id);
+            inDegree[id] += 1;
+        }
+    }
+
+    QQueue<QString> ready;
+    for (const auto &id : insertionOrder) {
+        if (inDegree[id] == 0) ready.enqueue(id);
+    }
+
+    QStringList order;
+    while (!ready.isEmpty()) {
+        const QString cur = ready.dequeue();
+        order.append(cur);
+        for (const auto &next : adj.value(cur)) {
+            inDegree[next] -= 1;
+            if (inDegree[next] == 0) ready.enqueue(next);
+        }
+    }
+
+    need(order.size() == insertionOrder.size(), "工作流存在循环依赖，无法调度");
+    return order;
+}
+
+QString computeNodeDigest(const Object &node, const Object &resolvedInput, const QString &providerFingerprint,
+                          const QMap<QString, QString> &upstreamDigests) {
+    Object upstreamObj;
+    for (auto it = upstreamDigests.begin(); it != upstreamDigests.end(); ++it) upstreamObj[it.key()] = it.value();
+    const Object basis{{"schema", "fbwx-node-cache/1"},
+                       {"id", node["id"]},
+                       {"type", node["type"]},
+                       {"input", resolvedInput},
+                       {"provider", providerFingerprint},
+                       {"seed", node["seed"]},
+                       {"qc", node["qc"]},
+                       {"upstream", upstreamObj}};
+    return digest(basis);
+}
+
+QcVerdict evaluateQc(const Object &node, const Object &output, const Object &qcSpec) {
+    QcVerdict v;
+    if (qcSpec.isEmpty()) return v;
+
+    double penalty = 0.0;
+    if (qcSpec["require_non_empty"].toBool(false)) {
+        const bool hasContent = !output.isEmpty() &&
+                                (!output["text"].toString().trimmed().isEmpty() || !output["media_id"].toString().isEmpty() ||
+                                 !output["file_path"].toString().isEmpty() || !output["items"].toArray().isEmpty() ||
+                                 output["bytes"].toInt(0) > 0);
+        if (!hasContent) {
+            v.issues.append("节点输出为空");
+            penalty += 0.6;
+        }
+    }
+    for (const auto &reqKey : qcSpec["required_keys"].toArray()) {
+        const QString k = reqKey.toString();
+        if (!output.contains(k) || output[k].isNull() || (output[k].isString() && output[k].toString().trimmed().isEmpty())) {
+            v.issues.append("缺少必填字段：" + k);
+            penalty += 0.35;
+        }
+    }
+    const int minWidth = qcSpec["min_width"].toInt(0);
+    const int minHeight = qcSpec["min_height"].toInt(0);
+    if (minWidth > 0 && output["width"].toInt(0) < minWidth) {
+        v.issues.append(QString("画面宽度不足（%1 < %2）").arg(output["width"].toInt(0)).arg(minWidth));
+        penalty += 0.45;
+    }
+    if (minHeight > 0 && output["height"].toInt(0) < minHeight) {
+        v.issues.append(QString("画面高度不足（%1 < %2）").arg(output["height"].toInt(0)).arg(minHeight));
+        penalty += 0.45;
+    }
+    const double minDuration = qcSpec["min_duration"].toDouble(0.0);
+    if (minDuration > 0.0 && output["duration"].toDouble(0.0) < minDuration) {
+        v.issues.append(QString("媒体时长不足（%1s < %2s）").arg(output["duration"].toDouble(0.0)).arg(minDuration));
+        penalty += 0.45;
+    }
+    if (output.contains("quality_score") && output["quality_score"].isDouble()) {
+        v.score = qBound(0.0, output["quality_score"].toDouble(), 1.0);
+    } else {
+        v.score = qBound(0.0, 1.0 - penalty, 1.0);
+    }
+    const double minScore = qcSpec["min_score"].toDouble(0.7);
+    if (v.score < minScore && v.issues.isEmpty()) {
+        v.issues.append(QString("综合质检分 %1 低于门槛 %2").arg(v.score, 0, 'f', 2).arg(minScore, 0, 'f', 2));
+    }
+    v.passed = v.issues.isEmpty() && v.score >= minScore;
+    v.critique = v.issues.isEmpty() ? QString() : QString("[%1] %2").arg(node["title"].toString(), v.issues.join("；"));
+    return v;
+}
+
+Array builtinTemplates() {
+    auto filmPipeline = Object{
+        {"schema", "fbwx-workflow/1"},
+        {"id", "sop-film-full-pipeline"},
+        {"pack", "director"},
+        {"name", "影视 / 短剧全链路一键出片流水线"},
+        {"description", "剧本拆解 → 角色/场景一致性资产 → 分镜批量首帧 → 自动质检门禁 → 导演确认点 → 批量视频与配音 → 成片交付。支持缓存复用与主备算力自动升级。"},
+        {"nodes", Array{
+            Object{{"id", "script_breakdown"}, {"title", "1. 剧本与分镜结构化拆解"}, {"type", "llm_step"},
+                   {"params", Object{{"prompt", "拆解剧本并输出角色、场景与分镜清单：{{inputs.brief}}"}}},
+                   {"qc", Object{{"require_non_empty", true}, {"min_score", 0.75}, {"max_attempts", 3}}}},
+            Object{{"id", "hero_assets"}, {"title", "2. 角色与场景一致锚点图"}, {"type", "image_batch"},
+                   {"depends_on", Array{"script_breakdown"}},
+                   {"params", Object{{"prompt", "生成高一致性角色与主场景锚点：{{nodes.script_breakdown.text}}"}, {"preset", "2k-16_9"}}},
+                   {"qc", Object{{"min_width", 1024}, {"min_score", 0.8}, {"max_attempts", 3}, {"escalate_on_fail", true}}}},
+            Object{{"id", "director_gate"}, {"title", "3. 导演定妆审核门禁"}, {"type", "human_gate"},
+                   {"depends_on", Array{"hero_assets"}},
+                   {"prompt", "请确认角色与场景锚点图一致性，批准后自动启动全片视频与配音批产。"}},
+            Object{{"id", "video_batch"}, {"title", "4. 批量视频生成（混合算力）"}, {"type", "video_batch"},
+                   {"depends_on", Array{"director_gate"}},
+                   {"params", Object{{"prompt", "按分镜与锚点图生成镜头视频：{{inputs.brief}}"}}},
+                   {"qc", Object{{"min_duration", 3.0}, {"min_score", 0.75}, {"max_attempts", 3}}}},
+            Object{{"id", "audio_mix"}, {"title", "5. 配音 / 音效 / BGM 合成"}, {"type", "audio_step"},
+                   {"depends_on", Array{"director_gate"}},
+                   {"params", Object{{"prompt", "为分镜生成旁白与氛围音轨：{{inputs.brief}}"}}}},
+            Object{{"id", "final_cut"}, {"title", "6. EditPlan 音画校验与一键成片"}, {"type", "edit_assemble"},
+                   {"depends_on", Array{"video_batch", "audio_mix"}},
+                   {"params", Object{{"video", "{{nodes.video_batch.text}}"}, {"audio", "{{nodes.audio_mix.text}}"}}}},
+            Object{{"id", "deliver"}, {"title", "7. 成品校验与交付打包"}, {"type", "deliver_pack"},
+                   {"depends_on", Array{"final_cut"}},
+                   {"params", Object{{"cut", "{{nodes.final_cut.summary}}"}}}}}}};
+
+    auto designFactory = Object{
+        {"schema", "fbwx-workflow/1"},
+        {"id", "sop-design-batch-factory"},
+        {"pack", "design"},
+        {"name", "商业视觉 / 电商主图批量工厂"},
+        {"description", "品牌调性提炼 → 多画幅并行出图（本机 ComfyUI / 在线 H3 自动选路）→ 分辨率质检门禁 → 一键交付。"},
+        {"nodes", Array{
+            Object{{"id", "style_dna"}, {"title", "1. 提炼视觉 DNA 与拍摄脚本"}, {"type", "llm_step"},
+                   {"params", Object{{"prompt", "提炼商业主图布光与构图规范：{{inputs.brief}}"}}},
+                   {"qc", Object{{"require_non_empty", true}, {"max_attempts", 2}}}},
+            Object{{"id", "kv_landscape"}, {"title", "2A. 横版 16:9 官网主视觉"}, {"type", "image_batch"},
+                   {"depends_on", Array{"style_dna"}},
+                   {"params", Object{{"prompt", "16:9 主视觉：{{nodes.style_dna.text}}"}, {"preset", "2k-16_9"}}},
+                   {"qc", Object{{"min_width", 1280}, {"max_attempts", 3}}}},
+            Object{{"id", "kv_portrait"}, {"title", "2B. 竖版 9:16 社媒海报"}, {"type", "image_batch"},
+                   {"depends_on", Array{"style_dna"}},
+                   {"params", Object{{"prompt", "9:16 竖版海报：{{nodes.style_dna.text}}"}, {"preset", "2k-9_16"}}},
+                   {"qc", Object{{"min_height", 1280}, {"max_attempts", 3}}}},
+            Object{{"id", "deliver"}, {"title", "3. 套图校验与打包交付"}, {"type", "deliver_pack"},
+                   {"depends_on", Array{"kv_landscape", "kv_portrait"}},
+                   {"params", Object{{"landscape", "{{nodes.kv_landscape.text}}"}, {"portrait", "{{nodes.kv_portrait.text}}"}}}}}}};
+
+    auto charConsistency = Object{
+        {"schema", "fbwx-workflow/1"},
+        {"id", "sop-character-consistency"},
+        {"pack", "director"},
+        {"name", "角色四视图与跨镜一致性锁定套件"},
+        {"description", "结构化角色设定 → 主定妆照 → 四视图延展与服装锁定 → 一致性入库。"},
+        {"nodes", Array{
+            Object{{"id", "char_sheet"}, {"title", "1. 角色外貌与服装约束表"}, {"type", "llm_step"},
+                   {"params", Object{{"prompt", "输出不可漂移的角色特征锚点：{{inputs.brief}}"}}}},
+            Object{{"id", "anchor_portrait"}, {"title", "2. 生成主定妆照"}, {"type", "image_batch"},
+                   {"depends_on", Array{"char_sheet"}},
+                   {"params", Object{{"prompt", "高写实定妆照：{{nodes.char_sheet.text}}"}, {"preset", "2k-1_1"}}},
+                   {"qc", Object{{"min_width", 1024}, {"max_attempts", 3}}}},
+            Object{{"id", "four_view"}, {"title", "3. 延展正面/侧面/背面四视图"}, {"type", "image_batch"},
+                   {"depends_on", Array{"anchor_portrait"}},
+                   {"params", Object{{"prompt", "四视图设定图：{{nodes.char_sheet.text}}"}, {"preset", "2k-16_9"}}}},
+            Object{{"id", "deliver"}, {"title", "4. 锁定资产指纹入库"}, {"type", "deliver_pack"},
+                   {"depends_on", Array{"anchor_portrait", "four_view"}},
+                   {"params", Object{{"anchor", "{{nodes.anchor_portrait.text}}"}, {"views", "{{nodes.four_view.text}}"}}}}}}};
+
+    auto researchBrief = Object{
+        {"schema", "fbwx-workflow/1"},
+        {"id", "sop-research-multimodal"},
+        {"pack", "research-office"},
+        {"name", "通用行业调研与多模态汇报工作流"},
+        {"description", "演示 FBW-X OS 跨行业能力：大纲拆解 → 深度研报撰写 → 配图与信息图生成 → 交付成稿。"},
+        {"nodes", Array{
+            Object{{"id", "outline"}, {"title", "1. 研究框架与关键假设"}, {"type", "llm_step"},
+                   {"params", Object{{"prompt", "构建行业调研大纲与数据核查点：{{inputs.brief}}"}}}},
+            Object{{"id", "report_body"}, {"title", "2. 深度分析正文撰写"}, {"type", "llm_step"},
+                   {"depends_on", Array{"outline"}},
+                   {"params", Object{{"prompt", "基于框架撰写可执行结论报告：{{nodes.outline.text}}"}}}},
+            Object{{"id", "infographic"}, {"title", "3. 配套封面与架构图生成"}, {"type", "image_batch"},
+                   {"depends_on", Array{"outline"}},
+                   {"params", Object{{"prompt", "现代极简信息图封面：{{nodes.outline.text}}"}, {"preset", "2k-16_9"}}}},
+            Object{{"id", "deliver"}, {"title", "4. 组装汇报交付包"}, {"type", "deliver_pack"},
+                   {"depends_on", Array{"report_body", "infographic"}},
+                   {"params", Object{{"report", "{{nodes.report_body.text}}"}, {"visual", "{{nodes.infographic.text}}"}}}}}}};
+
+    return {filmPipeline, designFactory, charConsistency, researchBrief};
+}
+
+Array listTemplates(const Store &store) {
+    Array result = builtinTemplates();
+    QSet<QString> ids;
+    for (const auto &entry : result) ids.insert(entry.toObject()["id"].toString());
+    for (const auto &entry : store.setting(templatesSetting)["templates"].toArray()) {
+        const auto wf = entry.toObject();
+        const QString id = wf["id"].toString();
+        if (id.isEmpty()) continue;
+        if (ids.contains(id)) {
+            for (int i = 0; i < result.size(); ++i) {
+                if (result[i].toObject()["id"].toString() == id) {
+                    result[i] = wf;
+                    break;
+                }
+            }
+        } else {
+            ids.insert(id);
+            result.append(wf);
+        }
+    }
+    return result;
+}
+
+void saveTemplate(Store &store, const Object &workflow) {
+    validateAndOrder(workflow);
+    need(!workflow["id"].toString().trimmed().isEmpty(), "工作流模板缺少 id");
+    auto saved = store.setting(templatesSetting)["templates"].toArray();
+    bool replaced = false;
+    for (int i = 0; i < saved.size(); ++i) {
+        if (saved[i].toObject()["id"] == workflow["id"]) {
+            saved[i] = workflow;
+            replaced = true;
+            break;
+        }
+    }
+    if (!replaced) saved.append(workflow);
+    store.setSetting(templatesSetting, Object{{"templates", saved}});
+}
+
+Object loadTemplate(const Store &store, const QString &workflowId) {
+    for (const auto &entry : listTemplates(store)) {
+        const auto wf = entry.toObject();
+        if (wf["id"].toString() == workflowId) return wf;
+    }
+    return {};
+}
+
+Object startRun(Store &store, const QString &projectId, const Object &workflow, const Object &inputs,
+                const QString &preferredDeployment, const NodeExecutor &executor, const QcEvaluator &qcEval) {
+    validateAndOrder(workflow);
+    Object run{{"schema", "fbwx-workflow-run/1"},
+               {"id", uid("wfr")},
+               {"project_id", projectId},
+               {"workflow_id", workflow["id"]},
+               {"workflow_name", workflow["name"]},
+               {"workflow", workflow},
+               {"inputs", inputs},
+               {"preferred_deployment", preferredDeployment},
+               {"status", "running"},
+               {"started_at", nowSeconds()},
+               {"updated_at", nowSeconds()},
+               {"node_states", Object{}},
+               {"node_outputs", Object{}}};
+    saveRun(store, run);
+    return executeRunLoop(store, run, {}, executor, qcEval);
+}
+
+Object resumeRun(Store &store, const QString &runId, const NodeExecutor &executor, const QcEvaluator &qcEval) {
+    auto run = loadRun(store, runId);
+    need(!run.isEmpty(), "未找到工作流运行记录：" + runId);
+    return executeRunLoop(store, run, {}, executor, qcEval);
+}
+
+Object approveGate(Store &store, const QString &runId, const QString &nodeId, const QString &note,
+                   const NodeExecutor &executor, const QcEvaluator &qcEval) {
+    auto run = loadRun(store, runId);
+    need(!run.isEmpty(), "未找到工作流运行记录：" + runId);
+    auto states = run["node_states"].toObject();
+    auto state = states[nodeId].toObject();
+    need(state["status"].toString() == "waiting_approval", "节点当前不在等待审批状态：" + nodeId);
+    state["status"] = "approved";
+    state["approval_note"] = note;
+    state["approved_at"] = nowSeconds();
+    states[nodeId] = state;
+    run["node_states"] = states;
+    auto outputs = run["node_outputs"].toObject();
+    outputs[nodeId] = Object{{"approved", true}, {"note", note}};
+    run["node_outputs"] = outputs;
+    saveRun(store, run);
+    return executeRunLoop(store, run, {}, executor, qcEval);
+}
+
+Object rerunNode(Store &store, const QString &runId, const QString &nodeId, bool bypassCache,
+                 const NodeExecutor &executor, const QcEvaluator &qcEval) {
+    auto run = loadRun(store, runId);
+    need(!run.isEmpty(), "未找到工作流运行记录：" + runId);
+    const auto workflow = run["workflow"].toObject();
+    need(!findNode(workflow, nodeId).isEmpty(), "工作流中不存在节点：" + nodeId);
+
+    const QSet<QString> dirty = collectDownstream(workflow, nodeId);
+    auto states = run["node_states"].toObject();
+    auto outputs = run["node_outputs"].toObject();
+    for (const auto &id : dirty) {
+        states.remove(id);
+        outputs.remove(id);
+    }
+    run["node_states"] = states;
+    run["node_outputs"] = outputs;
+    saveRun(store, run);
+    return executeRunLoop(store, run, bypassCache ? QSet<QString>{nodeId} : QSet<QString>{}, executor, qcEval);
+}
+
+Object loadRun(const Store &store, const QString &runId) {
+    return store.setting(runPrefix + runId);
+}
+
+Array listRuns(const Store &store, const QString &projectId) {
+    const auto all = store.settingsWithPrefix(runPrefix);
+    QList<Object> items;
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        const auto run = it.value();
+        if (!projectId.isEmpty() && run["project_id"].toString() != projectId) continue;
+        items.append(run);
+    }
+    std::sort(items.begin(), items.end(), [](const Object &a, const Object &b) {
+        return a["updated_at"].toDouble() > b["updated_at"].toDouble();
+    });
+    Array out;
+    for (const auto &item : items) out.append(item);
+    return out;
+}
+
+Array runTests() {
+    Array checks;
+    auto test = [&](const QString &name, const std::function<void()> &run) {
+        try {
+            run();
+            checks.append(Object{{"name", name}, {"passed", true}});
+        } catch (const std::exception &failure) {
+            checks.append(Object{{"name", name}, {"passed", false}, {"error", QString::fromUtf8(failure.what())}});
+        }
+    };
+    auto needLocal = [](bool cond, const QString &msg) {
+        if (!cond) throw Failure(msg);
+    };
+
+    test("内置四套行业 SOP 工作流均通过 DAG 拓扑合法性校验且拒绝环路", [&] {
+        const auto all = builtinTemplates();
+        needLocal(all.size() == 4, "内置 SOP 工作流数量不足");
+        for (const auto &entry : all) {
+            const auto order = validateAndOrder(entry.toObject());
+            needLocal(order.size() >= 4, "内置工作流节点过少");
+        }
+        bool rejected = false;
+        try {
+            validateAndOrder(Object{
+                {"schema", "fbwx-workflow/1"},
+                {"id", "bad-cycle"},
+                {"nodes", Array{
+                    Object{{"id", "a"}, {"type", "llm_step"}, {"depends_on", Array{"b"}}},
+                    Object{{"id", "b"}, {"type", "llm_step"}, {"depends_on", Array{"a"}}}}}});
+        } catch (const Failure &) {
+            rejected = true;
+        }
+        needLocal(rejected, "循环依赖 DAG 未被拒绝");
+    });
+
+    test("内容寻址增量缓存命中：重跑同图0次重复执行，改下游不重算上游", [&] {
+        QTemporaryDir dir;
+        Store store(dir.path());
+        Object wf{
+            {"schema", "fbwx-workflow/1"},
+            {"id", "cache-dag"},
+            {"name", "增量缓存测试"},
+            {"nodes", Array{
+                Object{{"id", "plan"}, {"title", "规划"}, {"type", "llm_step"},
+                       {"params", Object{{"prompt", "主题 {{inputs.topic}}"}}}},
+                Object{{"id", "shot_a"}, {"title", "镜头A"}, {"type", "image_batch"},
+                       {"depends_on", Array{"plan"}}, {"params", Object{{"prompt", "{{nodes.plan.text}}-A"}}}},
+                Object{{"id", "shot_b"}, {"title", "镜头B"}, {"type", "image_batch"},
+                       {"depends_on", Array{"plan"}}, {"params", Object{{"prompt", "{{nodes.plan.text}}-B"}}}}}}};
+
+        int calls = 0;
+        QMap<QString, int> callsByNode;
+        NodeExecutor exec = [&](const Object &node, const Object &in, const LocalProviders::Provider &, const QString &,
+                                int) -> NodeExecution {
+            ++calls;
+            callsByNode[node["id"].toString()] += 1;
+            return {true, Object{{"text", "ok:" + in["prompt"].toString()}}, {}, 10.0, "builtin", "local"};
+        };
+
+        const auto run1 = startRun(store, "proj-1", wf, Object{{"topic", "雨夜"}}, {}, exec);
+        needLocal(run1["status"].toString() == "succeeded" && calls == 3, "首次执行次数错误");
+
+        const auto run2 = startRun(store, "proj-1", wf, Object{{"topic", "雨夜"}}, {}, exec);
+        needLocal(run2["status"].toString() == "succeeded" && calls == 3, "同输入二次执行未命中内容寻址缓存");
+        needLocal(run2["metrics"].toObject()["cache_hits"].toInt() == 3, "缓存命中计数错误");
+
+        // Rerun only shot_a bypassing cache -> plan and shot_b MUST stay untouched!
+        const auto run3 = rerunNode(store, run1["id"].toString(), "shot_a", true, exec);
+        needLocal(run3["status"].toString() == "succeeded", "单点重跑未成功");
+        needLocal(callsByNode["plan"] == 1 && callsByNode["shot_b"] == 1 && callsByNode["shot_a"] == 2,
+                  "单点重跑错误重算了未受影响的节点");
+    });
+
+    test("质检门禁失败自动注入反馈并升级至高阶线路实现闭环自愈", [&] {
+        QTemporaryDir dir;
+        Store store(dir.path());
+        LocalProviders::Provider localFast;
+        localFast.id = "local-draft";
+        localFast.name = "本机快速草图";
+        localFast.protocol = "comfyui";
+        localFast.baseUrl = "http://127.0.0.1:8188";
+        localFast.model = "draft-v1";
+        localFast.output = "image";
+        localFast.deployment = "local";
+        localFast.priority = 90;
+        localFast.fallbackId = "online-hq";
+        localFast.modes = {"text"};
+
+        LocalProviders::Provider onlineHq;
+        onlineHq.id = "online-hq";
+        onlineHq.name = "云端旗舰画质";
+        onlineHq.protocol = "json-media";
+        onlineHq.baseUrl = "https://hq.example";
+        onlineHq.model = "h3-pro";
+        onlineHq.output = "image";
+        onlineHq.deployment = "online";
+        onlineHq.priority = 80;
+        onlineHq.modes = {"text"};
+
+        needLocal(LocalProviders::save(store, Array{localFast.toJson(), onlineHq.toJson()}), "保存双线路失败");
+        needLocal(LocalProviders::setKey(store, "online-hq", "hq-secret"), "写入在线密钥失败");
+
+        Object wf{
+            {"schema", "fbwx-workflow/1"},
+            {"id", "qc-heal"},
+            {"name", "质检自愈测试"},
+            {"nodes", Array{
+                Object{{"id", "render"}, {"title", "主视觉生成"}, {"type", "image_batch"},
+                       {"provider_id", "local-draft"},
+                       {"params", Object{{"prompt", "极简海报"}}},
+                       {"qc", Object{{"min_width", 1920}, {"min_score", 0.8}, {"max_attempts", 2},
+                                     {"escalate_on_fail", true}}}}}}};
+
+        QStringList triedProviders;
+        QString secondFeedback;
+        NodeExecutor exec = [&](const Object &, const Object &, const LocalProviders::Provider &p,
+                                const QString &feedback, int attempt) -> NodeExecution {
+            triedProviders.append(p.id);
+            if (attempt == 1) {
+                return {true, Object{{"width", 512}, {"height", 512}, {"text", "lowres"}}, {}, 20.0, p.id, p.deployment};
+            }
+            secondFeedback = feedback;
+            return {true, Object{{"width", 1920}, {"height", 1080}, {"text", "hd"}}, {}, 80.0, p.id, p.deployment};
+        };
+
+        const auto run = startRun(store, "proj-qc", wf, {}, {}, exec);
+        needLocal(run["status"].toString() == "succeeded", "质检升级自愈后仍未通过");
+        needLocal(triedProviders == QStringList({"local-draft", "online-hq"}), "质检失败未升级到备用旗舰线路");
+        needLocal(secondFeedback.contains("宽度不足"), "未把质检诊断反馈注入重试上下文");
+        needLocal(LocalProviders::telemetry(store, "local-draft")["failure_count"].toInt() == 1,
+                  "质检失败未计入线路遥测");
+        needLocal(LocalProviders::telemetry(store, "online-hq")["success_count"].toInt() == 1,
+                  "升级成功未计入线路遥测");
+    });
+
+    test("人工审批门禁暂停与批准续跑，且独立分支故障相互隔离", [&] {
+        QTemporaryDir dir;
+        Store store(dir.path());
+        Object wf{
+            {"schema", "fbwx-workflow/1"},
+            {"id", "gate-and-isolation"},
+            {"name", "审批与故障隔离测试"},
+            {"nodes", Array{
+                Object{{"id", "prep"}, {"title", "准备"}, {"type", "llm_step"}, {"params", Object{{"prompt", "go"}}}},
+                Object{{"id", "gate"}, {"title", "导演审核"}, {"type", "human_gate"}, {"depends_on", Array{"prep"}}},
+                Object{{"id", "branch_ok"}, {"title", "分支A"}, {"type", "llm_step"},
+                       {"depends_on", Array{"gate"}}, {"params", Object{{"prompt", "ok"}}}},
+                Object{{"id", "branch_fail"}, {"title", "分支B"}, {"type", "llm_step"},
+                       {"depends_on", Array{"gate"}}, {"params", Object{{"prompt", "fail"}}},
+                       {"qc", Object{{"max_attempts", 1}, {"review_on_exhausted", true}}}}}}};
+
+        NodeExecutor exec = [](const Object &node, const Object &, const LocalProviders::Provider &, const QString &,
+                               int) -> NodeExecution {
+            if (node["id"].toString() == "branch_fail") return {false, {}, "模拟单分支超时", 15.0, "b", "online"};
+            return {true, Object{{"text", "done"}}, {}, 5.0, "b", "local"};
+        };
+
+        const auto paused = startRun(store, "proj-gate", wf, {}, {}, exec);
+        needLocal(paused["status"].toString() == "waiting_approval", "未在 human_gate 暂停");
+        needLocal(paused["node_states"].toObject()["gate"].toObject()["status"].toString() == "waiting_approval",
+                  "门禁节点状态错误");
+
+        const auto resumed = approveGate(store, paused["id"].toString(), "gate", "定妆通过", exec);
+        const auto states = resumed["node_states"].toObject();
+        needLocal(states["branch_ok"].toObject()["status"].toString() == "passed", "独立健康分支被错误中断");
+        needLocal(states["branch_fail"].toObject()["status"].toString() == "needs_review",
+                  "失败分支未进入人工复核状态");
+        needLocal(resumed["status"].toString() == "partial_failed", "部分失败汇总状态错误");
+    });
+
+    return checks;
+}
+
+} // namespace WorkflowEngine

@@ -30,7 +30,7 @@ if(NOT EXISTS "${FBWX_WEBVIEW2_DIR}/build/native/include/WebView2.h")
 endif()
 target_include_directories(FBWDirector PRIVATE "${FBWX_WEBVIEW2_DIR}/build/native/include")
 target_link_libraries(FBWDirector PRIVATE "${FBWX_WEBVIEW2_DIR}/build/native/x64/WebView2LoaderStatic.lib" version shlwapi ole32)
-target_sources(FBWDirector PRIVATE agent-workbench.cpp theme.cpp)
+target_sources(FBWDirector PRIVATE agent-workbench.cpp theme.cpp h3-workbench.cpp engine-discovery.cpp onboarding-wizard.cpp workflow-engine.cpp workflow-studio.cpp pack-registry.cpp production-quality.cpp team-bundle.cpp team-center-dialog.cpp)
 target_sources(FBWDirector PRIVATE legacy-workspace-import.cpp)
 target_sources(FBWDirector PRIVATE native-protected-http.cpp)
 target_sources(FBWDirector PRIVATE native-audio-transcription.cpp native-audio-transcription-test.cpp)
@@ -114,6 +114,7 @@ add_executable(FBWXHarnessProjectTool EXCLUDE_FROM_ALL harness-project-tool.cpp 
 set_target_properties(FBWXHarnessProjectTool PROPERTIES AUTOMOC OFF AUTORCC OFF)
 target_link_libraries(FBWXHarnessProjectTool PRIVATE Qt6::Core)
 target_compile_options(FBWXHarnessProjectTool PRIVATE /utf-8 /W4 /permissive- /EHsc)
+
 
 
 
