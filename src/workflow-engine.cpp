@@ -1,8 +1,12 @@
 #include "workflow-engine.h"
 
+#include "access.h"
 #include "local-media-adapter.h"
+#include "production-quality.h"
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QQueue>
 #include <QRegularExpression>
 #include <QTemporaryDir>
@@ -117,9 +121,70 @@ QSet<QString> collectDownstream(const Object &workflow, const QString &rootNodeI
     return visited;
 }
 
+Object loadProjectSafe(const Store &store, const QString &projectId) {
+    if (projectId.trimmed().isEmpty() || projectId == "default") return {};
+    try {
+        return store.get(projectId);
+    } catch (...) {
+        return {};
+    }
+}
+
+Object collectProjectAnchors(const Object &project) {
+    const auto shots = project["shots"].toArray();
+    if (shots.isEmpty()) return {};
+    try {
+        return ProductionQuality::resolveShotAnchors(project, shots.first().toObject()["id"].toString());
+    } catch (...) {
+        return {};
+    }
+}
+
+bool canInvokeLiveProvider(Store &store, const LocalProviders::Provider &provider) {
+    if (Access::offlineTest()) return false;
+    if (provider.id.isEmpty() || provider.id == "builtin-local" || !provider.enabled) return false;
+    if (provider.baseUrl.trimmed().isEmpty()) return false;
+    if (LocalProviders::requiresKey(provider) && LocalProviders::key(store, provider.id).trimmed().isEmpty()) return false;
+    return true;
+}
+
+QString invokeLiveChat(Store &store, const LocalProviders::Provider &provider, const QString &prompt) {
+    const QString proto = provider.protocol.trimmed().toLower();
+    QUrl url(provider.baseUrl.trimmed());
+    QString path = url.path();
+    while (path.endsWith('/')) path.chop(1);
+    QByteArray body;
+    const QString apiKey = LocalProviders::key(store, provider.id).trimmed();
+    if (proto == "anthropic-messages") {
+        if (!path.endsWith("/messages")) url.setPath(path + "/v1/messages");
+        body = json(Object{{"model", provider.model},
+                           {"max_tokens", 1200},
+                           {"messages", Array{Object{{"role", "user"}, {"content", prompt}}}}});
+    } else {
+        if (!path.endsWith("/chat/completions")) {
+            if (path.endsWith("/v1")) url.setPath(path + "/chat/completions");
+            else url.setPath(path + "/v1/chat/completions");
+        }
+        body = json(Object{{"model", provider.model},
+                           {"messages", Array{
+                               Object{{"role", "system"}, {"content", "你是 FBW-X OS 专业导演与工作流编排专家，请输出清晰、结构化、可直接用于后续生成的中文结果。"}},
+                               Object{{"role", "user"}, {"content", prompt}}}}});
+    }
+    const auto resp = httpRequest(url, body, apiKey.toUtf8(), {});
+    const auto doc = QJsonDocument::fromJson(resp).object();
+    if (proto == "anthropic-messages") {
+        const auto content = doc["content"].toArray();
+        if (!content.isEmpty()) return content.first().toObject()["text"].toString().trimmed();
+    } else {
+        const auto choices = doc["choices"].toArray();
+        if (!choices.isEmpty()) return choices.first().toObject()["message"].toObject()["content"].toString().trimmed();
+    }
+    return {};
+}
+
 NodeExecution defaultNodeExecutor(Store &store, const QString &projectId, const Object &node,
                                   const Object &resolvedInput, const LocalProviders::Provider &provider,
-                                  const QString &qcFeedback, int attempt) {
+                                  const QString &qcFeedback, int attempt, const QString &qualityTier) {
     QElapsedTimer clock;
     clock.start();
     const QString type = node["type"].toString();
@@ -127,15 +192,90 @@ NodeExecution defaultNodeExecutor(Store &store, const QString &projectId, const 
     res.providerId = provider.id;
     res.deployment = provider.deployment;
 
+    const Object project = loadProjectSafe(store, projectId);
+    const Object anchors = collectProjectAnchors(project);
+    const QString outDir = QDir(store.root()).filePath(
+        "workflow-deliverables/" + (projectId.isEmpty() ? QStringLiteral("default") : projectId));
+    QDir().mkpath(outDir);
+
     if (type == "qc_gate") {
-        // Explicit QC gate inspects upstream output directly.
         const auto verdict = evaluateQc(node, resolvedInput, node["qc"].toObject());
         res.ok = verdict.passed;
         res.output = Object{{"qc_passed", verdict.passed},
                             {"score", verdict.score},
+                            {"breakdown", verdict.breakdown},
                             {"issues", QJsonArray::fromStringList(verdict.issues)},
                             {"critique", verdict.critique}};
         if (!verdict.passed) res.error = verdict.critique;
+        res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+        return res;
+    }
+
+    if (type == "audio_step") {
+        const QString prompt = resolvedInput["prompt"].toString(node["title"].toString());
+        const Array cues{
+            Object{{"start", 0.0}, {"end", 3.5}, {"text", prompt.left(42)}},
+            Object{{"start", 3.6}, {"end", 7.0}, {"text", "FBW-X OS 自动对白与氛围音轨对齐"}}};
+        const QString srt = ProductionQuality::generateSrt(cues);
+        const QString srtPath = QDir(outDir).filePath(node["id"].toString() + ".srt");
+        writeBytes(srtPath, srt.toUtf8());
+        const Object mixFilter = ProductionQuality::buildAudioMixFilter(true, true, true, 0.32, 0.85);
+
+        Object out{{"text", "已生成 SRT 字幕与人声侧链闪避混音滤镜图"},
+                   {"srt_path", srtPath},
+                   {"audio_mix", mixFilter},
+                   {"duration", 7.0},
+                   {"provider_id", provider.id},
+                   {"deployment", provider.deployment},
+                   {"quality_tier", qualityTier},
+                   {"execution_mode", "local_preview"}};
+
+        if (canInvokeLiveProvider(store, provider)) {
+            try {
+                const auto audioRes = LocalMedia::audio(store, provider, prompt, {}, 7.0);
+                if (!audioRes.bytes.isEmpty()) {
+                    const QString ext = audioRes.mime.contains("wav") ? "wav" : "mp3";
+                    const QString audioPath = QDir(outDir).filePath(node["id"].toString() + "." + ext);
+                    writeBytes(audioPath, audioRes.bytes);
+                    out["file_path"] = audioPath;
+                    out["bytes"] = int(audioRes.bytes.size());
+                    out["mime"] = audioRes.mime;
+                    out["execution_mode"] = "live";
+                    if (!project.isEmpty()) {
+                        const auto ing = store.ingest(projectId, audioPath, {{"kind", "audio"}, {"name", node["title"].toString()}});
+                        out["media_id"] = ing["id"];
+                    }
+                }
+            } catch (const std::exception &e) {
+                res.ok = false;
+                res.error = QString::fromUtf8(e.what());
+                res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+                return res;
+            }
+        }
+        res.ok = true;
+        res.output = out;
+        res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+        return res;
+    }
+
+    if (type == "edit_assemble") {
+        const Object mixFilter = ProductionQuality::buildAudioMixFilter(true, true, false, 0.35, 0.85);
+        const QString manifestPath = QDir(outDir).filePath("edit-assembly-manifest.json");
+        const Object manifest{{"schema", "fbwx-edit-assembly/1"},
+                              {"project_id", projectId},
+                              {"quality_tier", qualityTier},
+                              {"audio_mix", mixFilter},
+                              {"inputs", resolvedInput},
+                              {"assembled_at", nowSeconds()}};
+        writeBytes(manifestPath, json(manifest, true));
+        res.ok = true;
+        res.output = Object{{"assembled", true},
+                            {"project_id", projectId},
+                            {"manifest_path", manifestPath},
+                            {"audio_mix", mixFilter},
+                            {"inputs", resolvedInput},
+                            {"summary", "已按 EditPlan 汇总音画轨道、人声闪避混音与字幕校验清单（" + manifestPath + "）"}};
         res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
         return res;
     }
@@ -145,40 +285,89 @@ NodeExecution defaultNodeExecutor(Store &store, const QString &projectId, const 
         for (auto it = resolvedInput.begin(); it != resolvedInput.end(); ++it) {
             artifacts.append(Object{{"key", it.key()}, {"value", it.value()}});
         }
+        const QString pkgPath = QDir(outDir).filePath("delivery-manifest.json");
+        const Object pkg{{"schema", "fbwx-delivery-pack/1"},
+                         {"project_id", projectId},
+                         {"quality_tier", qualityTier},
+                         {"artifact_count", artifacts.size()},
+                         {"artifacts", artifacts},
+                         {"digest", digest(artifacts)},
+                         {"delivered_at", nowSeconds()}};
+        writeBytes(pkgPath, json(pkg, true));
         res.ok = true;
         res.output = Object{{"delivered", true},
                             {"project_id", projectId},
+                            {"delivery_dir", outDir},
+                            {"manifest_path", pkgPath},
                             {"artifact_count", artifacts.size()},
                             {"artifacts", artifacts},
-                            {"digest", digest(artifacts)}};
+                            {"digest", pkg["digest"]}};
         res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
         return res;
     }
 
-    if (type == "edit_assemble") {
-        res.ok = true;
-        res.output = Object{{"assembled", true},
-                            {"project_id", projectId},
-                            {"inputs", resolvedInput},
-                            {"summary", "已按工作流顺序汇总音画轨道与校验清单"}};
-        res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
-        return res;
-    }
-
-    // For real media/LLM steps when running outside mock executor, produce structured execution plan or invoke local adapter.
     QString prompt = resolvedInput["prompt"].toString(node["title"].toString());
-    if (!qcFeedback.isEmpty()) prompt += "\n[QC修正要求]: " + qcFeedback;
+    if (!anchors["prompt_suffix"].toString().isEmpty() && (type == "image_batch" || type == "video_batch" || type == "comfy_workflow" || type == "tela_render")) {
+        prompt += "\n[一致性锚点]: " + anchors["prompt_suffix"].toString();
+    }
+    if (!qcFeedback.isEmpty()) prompt += "\n[QC自动修正指令]: " + qcFeedback;
 
-    if ((type == "image_batch" || type == "comfy_workflow") && !provider.id.isEmpty()) {
+    // Real LLM invocation when live provider is configured
+    if (type == "llm_step" && canInvokeLiveProvider(store, provider)) {
         try {
-            const auto preset = resolvedInput["preset"].toString("1k-16_9");
+            const QString reply = invokeLiveChat(store, provider, prompt);
+            if (!reply.isEmpty()) {
+                res.ok = true;
+                res.output = Object{{"text", reply},
+                                    {"prompt", prompt},
+                                    {"provider_id", provider.id},
+                                    {"model", provider.model},
+                                    {"deployment", provider.deployment},
+                                    {"quality_tier", qualityTier},
+                                    {"execution_mode", "live"},
+                                    {"attempt", attempt}};
+                res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+                return res;
+            }
+        } catch (const std::exception &e) {
+            res.ok = false;
+            res.error = QString::fromUtf8(e.what());
+            res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+            return res;
+        }
+    }
+
+    // Real Image generation invocation when live provider is configured
+    if ((type == "image_batch" || type == "comfy_workflow") && canInvokeLiveProvider(store, provider)) {
+        try {
+            const QString defaultPreset = qualityTier == "draft" ? QStringLiteral("1k-16_9") : QStringLiteral("2k-16_9");
+            const auto preset = resolvedInput["preset"].toString(defaultPreset);
             const auto media = LocalMedia::image(store, provider, prompt, preset);
+            const QString ext = media.mime.contains("png") ? "png" : (media.mime.contains("webp") ? "webp" : "jpg");
+            const QString filePath = QDir(outDir).filePath(QString("%1-a%2.%3").arg(node["id"].toString()).arg(attempt).arg(ext));
+            writeBytes(filePath, media.bytes);
+            QImageReader reader(filePath);
+            const QSize imgSize = reader.size();
+            QString mediaId;
+            if (!project.isEmpty()) {
+                const auto ing = store.ingest(projectId, filePath, {{"kind", "image"}, {"name", node["title"].toString()}});
+                mediaId = ing["id"].toString();
+            }
             res.ok = true;
-            res.output = Object{{"provider_id", provider.id},
+            res.output = Object{{"text", QString("已生成图像 %1x%2（%3）").arg(imgSize.width()).arg(imgSize.height()).arg(provider.name)},
+                                {"file_path", filePath},
+                                {"media_id", mediaId},
+                                {"width", imgSize.width()},
+                                {"height", imgSize.height()},
+                                {"sha256", QString::fromLatin1(QCryptographicHash::hash(media.bytes, QCryptographicHash::Sha256).toHex())},
+                                {"anchor_fingerprint", anchors["anchor_fingerprint"]},
+                                {"provider_id", provider.id},
                                 {"model", media.model},
                                 {"mime", media.mime},
                                 {"bytes", int(media.bytes.size())},
                                 {"receipt", media.receipt},
+                                {"quality_tier", qualityTier},
+                                {"execution_mode", "live"},
                                 {"attempt", attempt}};
             res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
             return res;
@@ -190,13 +379,63 @@ NodeExecution defaultNodeExecutor(Store &store, const QString &projectId, const 
         }
     }
 
-    // Structured fallback synthesis for dry-run / plan steps when no live remote executor is attached.
+    // Real Video generation invocation when live provider is configured
+    if ((type == "video_batch" || type == "tela_render") && canInvokeLiveProvider(store, provider)) {
+        try {
+            const QString preset = qualityTier == "draft" ? QStringLiteral("720p") : resolvedInput["preset"].toString("1080p");
+            const auto refs = anchors["reference_media"].toArray();
+            const auto media = (provider.protocol == "tela" || type == "tela_render")
+                                   ? LocalMedia::telaVideo(store, provider, prompt, preset, refs, {})
+                                   : LocalMedia::video(store, provider, prompt, preset, refs, {});
+            const QString filePath = QDir(outDir).filePath(QString("%1-a%2.mp4").arg(node["id"].toString()).arg(attempt));
+            writeBytes(filePath, media.bytes);
+            QString mediaId;
+            if (!project.isEmpty()) {
+                const auto ing = store.ingest(projectId, filePath, {{"kind", "video"}, {"name", node["title"].toString()}});
+                mediaId = ing["id"].toString();
+            }
+            res.ok = true;
+            res.output = Object{{"text", QString("已生成视频镜头（%1 · %2）").arg(provider.name, preset)},
+                                {"file_path", filePath},
+                                {"media_id", mediaId},
+                                {"duration", 5.0},
+                                {"sha256", QString::fromLatin1(QCryptographicHash::hash(media.bytes, QCryptographicHash::Sha256).toHex())},
+                                {"anchor_fingerprint", anchors["anchor_fingerprint"]},
+                                {"provider_id", provider.id},
+                                {"model", media.model},
+                                {"mime", media.mime},
+                                {"bytes", int(media.bytes.size())},
+                                {"receipt", media.receipt},
+                                {"quality_tier", qualityTier},
+                                {"execution_mode", "live"},
+                                {"attempt", attempt}};
+            res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+            return res;
+        } catch (const std::exception &e) {
+            res.ok = false;
+            res.error = QString::fromUtf8(e.what());
+            res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
+            return res;
+        }
+    }
+
+    // Structured local-preview execution (honestly marked local_preview when no live provider/key is connected).
+    Object out{{"text", QString("[%1·本地预演] 已完成节点「%2」（尝试 #%3 · 档位 %4）").arg(type, node["title"].toString()).arg(attempt).arg(qualityTier)},
+               {"prompt", prompt},
+               {"provider_id", provider.id},
+               {"deployment", provider.deployment},
+               {"quality_tier", qualityTier},
+               {"execution_mode", "local_preview"},
+               {"anchor_fingerprint", anchors["anchor_fingerprint"]},
+               {"attempt", attempt}};
+    if (type == "image_batch" || type == "comfy_workflow") {
+        out["width"] = qualityTier == "draft" ? 1280 : 1920;
+        out["height"] = qualityTier == "draft" ? 720 : 1080;
+    } else if (type == "video_batch" || type == "tela_render") {
+        out["duration"] = 5.0;
+    }
     res.ok = true;
-    res.output = Object{{"text", QString("[%1] 已完成节点「%2」（尝试 #%3）").arg(type, node["title"].toString()).arg(attempt)},
-                        {"prompt", prompt},
-                        {"provider_id", provider.id},
-                        {"deployment", provider.deployment},
-                        {"attempt", attempt}};
+    res.output = out;
     res.latencyMs = double(clock.nsecsElapsed()) / 1e6;
     return res;
 }
@@ -227,7 +466,11 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
     const QStringList order = validateAndOrder(workflow);
     const Object inputs = run["inputs"].toObject();
     const QString projectId = run["project_id"].toString();
-    const QString preferredDeployment = run["preferred_deployment"].toString();
+    const QString qualityTier = run["quality_tier"].toString("final");
+    QString preferredDeployment = run["preferred_deployment"].toString();
+    if (preferredDeployment.isEmpty() && qualityTier == "draft") {
+        preferredDeployment = QStringLiteral("local");
+    }
 
     Object nodeStates = run["node_states"].toObject();
     Object nodeOutputs = run["node_outputs"].toObject();
@@ -320,7 +563,8 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
         }
 
         const QString primaryFingerprint = chain.first().id + ":" + chain.first().model + ":" + chain.first().deployment;
-        const QString nodeDigest = computeNodeDigest(node, resolvedInput, primaryFingerprint, upstreamDigests);
+        const QString nodeDigest =
+            computeNodeDigest(node, resolvedInput, primaryFingerprint, upstreamDigests, qualityTier);
         const bool allowCache = node["cache"].toBool(true) && !bypassCacheNodes.contains(nodeId);
 
         if (allowCache) {
@@ -332,6 +576,12 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
                 state["provider_id"] = cached["provider_id"];
                 state["deployment"] = cached["deployment"];
                 state["qc_score"] = cached["qc_score"].toDouble(1.0);
+                state["qc_breakdown"] = cached["qc_breakdown"];
+                state["quality_tier"] = qualityTier;
+                state["escalated"] = false;
+                state["estimated_cost_cny"] = 0.0;
+                state["media_path"] = cached["output"].toObject()["file_path"].toString();
+                state["execution_mode"] = cached["output"].toObject()["execution_mode"].toString("cached");
                 state["latency_ms"] = 0.0;
                 state["attempts"] = 0;
                 state["error"] = QString();
@@ -345,8 +595,11 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
             }
         }
 
-        // Self-healing execution loop with QC gate + adaptive provider escalation.
-        const Object qcSpec = node["qc"].toObject();
+        // Self-healing execution loop with Dual-Layer QC gate + adaptive provider escalation.
+        Object qcSpec = node["qc"].toObject();
+        if (qualityTier == "draft" && qcSpec.contains("min_score")) {
+            qcSpec["min_score"] = qMax(0.55, qcSpec["min_score"].toDouble(0.75) * 0.85);
+        }
         const int maxAttempts = qBound(1, qcSpec["max_attempts"].toInt(qMax(1, int(chain.size()))), 6);
         const bool escalateOnFail = qcSpec.contains("escalate_on_fail") ? qcSpec["escalate_on_fail"].toBool(true) : true;
 
@@ -354,10 +607,12 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
         QString qcFeedback;
         QString lastError;
         double lastScore = 0.0;
+        Object lastBreakdown;
         Array attemptLogs;
         Object finalOutput;
         QString chosenProviderId;
         QString chosenDeployment;
+        double chosenPriceCny = 0.0;
         double totalLatency = 0.0;
 
         for (int attempt = 1; attempt <= maxAttempts; ++attempt) {
@@ -365,13 +620,15 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
             const auto &provider = chain[providerIdx];
             chosenProviderId = provider.id;
             chosenDeployment = provider.deployment;
+            chosenPriceCny = provider.deployment == "online" ? (double(provider.priceMicros) / 1000000.0) : 0.0;
 
             NodeExecution execResult;
             try {
                 if (executor) {
                     execResult = executor(node, resolvedInput, provider, qcFeedback, attempt);
                 } else {
-                    execResult = defaultNodeExecutor(store, projectId, node, resolvedInput, provider, qcFeedback, attempt);
+                    execResult =
+                        defaultNodeExecutor(store, projectId, node, resolvedInput, provider, qcFeedback, attempt, qualityTier);
                 }
             } catch (const std::exception &e) {
                 execResult.ok = false;
@@ -397,12 +654,16 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
             const QcVerdict verdict =
                 qcEval ? qcEval(node, execResult.output, qcSpec) : evaluateQc(node, execResult.output, qcSpec);
             lastScore = verdict.score;
+            lastBreakdown = verdict.breakdown;
             attemptLogs.append(Object{{"attempt", attempt},
                                       {"provider_id", provider.id},
                                       {"deployment", provider.deployment},
                                       {"ok", verdict.passed},
                                       {"qc_score", verdict.score},
+                                      {"hard_score", verdict.hardScore},
+                                      {"semantic_score", verdict.semanticScore},
                                       {"critique", verdict.critique},
+                                      {"repair_prompt_hint", verdict.repairPromptHint},
                                       {"latency_ms", execResult.latencyMs}});
 
             if (verdict.passed) {
@@ -414,12 +675,12 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
                 break;
             }
 
-            // QC failed -> record degraded telemetry and escalate with structured critique
+            // QC failed -> record degraded telemetry and escalate with structured critique + repair hint
             lastError = verdict.critique.isEmpty() ? QStringLiteral("质检未达标") : verdict.critique;
             if (provider.id != "builtin-local") {
                 LocalProviders::recordTelemetry(store, provider.id, false, execResult.latencyMs, lastError);
             }
-            qcFeedback = lastError;
+            qcFeedback = verdict.repairPromptHint.isEmpty() ? lastError : (lastError + " | " + verdict.repairPromptHint);
         }
 
         ++executedCount;
@@ -427,7 +688,13 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
         state["cache_hit"] = false;
         state["provider_id"] = chosenProviderId;
         state["deployment"] = chosenDeployment;
+        state["quality_tier"] = qualityTier;
         state["qc_score"] = lastScore;
+        state["qc_breakdown"] = lastBreakdown;
+        state["escalated"] = attemptLogs.size() > 1;
+        state["estimated_cost_cny"] = chosenPriceCny;
+        state["media_path"] = finalOutput["file_path"].toString();
+        state["execution_mode"] = finalOutput["execution_mode"].toString("live");
         state["latency_ms"] = totalLatency;
         state["attempts"] = attemptLogs.size();
         state["attempt_logs"] = attemptLogs;
@@ -444,7 +711,9 @@ Object executeRunLoop(Store &store, Object run, const QSet<QString> &bypassCache
                                  Object{{"digest", nodeDigest},
                                         {"provider_id", chosenProviderId},
                                         {"deployment", chosenDeployment},
+                                        {"quality_tier", qualityTier},
                                         {"qc_score", lastScore},
+                                        {"qc_breakdown", lastBreakdown},
                                         {"output", finalOutput},
                                         {"cached_at", nowSeconds()}});
             }
@@ -525,7 +794,7 @@ QStringList validateAndOrder(const Object &workflow) {
 }
 
 QString computeNodeDigest(const Object &node, const Object &resolvedInput, const QString &providerFingerprint,
-                          const QMap<QString, QString> &upstreamDigests) {
+                          const QMap<QString, QString> &upstreamDigests, const QString &qualityTier) {
     Object upstreamObj;
     for (auto it = upstreamDigests.begin(); it != upstreamDigests.end(); ++it) upstreamObj[it.key()] = it.value();
     const Object basis{{"schema", "fbwx-node-cache/1"},
@@ -533,6 +802,7 @@ QString computeNodeDigest(const Object &node, const Object &resolvedInput, const
                        {"type", node["type"]},
                        {"input", resolvedInput},
                        {"provider", providerFingerprint},
+                       {"quality_tier", qualityTier},
                        {"seed", node["seed"]},
                        {"qc", node["qc"]},
                        {"upstream", upstreamObj}};
@@ -542,51 +812,17 @@ QString computeNodeDigest(const Object &node, const Object &resolvedInput, const
 QcVerdict evaluateQc(const Object &node, const Object &output, const Object &qcSpec) {
     QcVerdict v;
     if (qcSpec.isEmpty()) return v;
-
-    double penalty = 0.0;
-    if (qcSpec["require_non_empty"].toBool(false)) {
-        const bool hasContent = !output.isEmpty() &&
-                                (!output["text"].toString().trimmed().isEmpty() || !output["media_id"].toString().isEmpty() ||
-                                 !output["file_path"].toString().isEmpty() || !output["items"].toArray().isEmpty() ||
-                                 output["bytes"].toInt(0) > 0);
-        if (!hasContent) {
-            v.issues.append("节点输出为空");
-            penalty += 0.6;
-        }
-    }
-    for (const auto &reqKey : qcSpec["required_keys"].toArray()) {
-        const QString k = reqKey.toString();
-        if (!output.contains(k) || output[k].isNull() || (output[k].isString() && output[k].toString().trimmed().isEmpty())) {
-            v.issues.append("缺少必填字段：" + k);
-            penalty += 0.35;
-        }
-    }
-    const int minWidth = qcSpec["min_width"].toInt(0);
-    const int minHeight = qcSpec["min_height"].toInt(0);
-    if (minWidth > 0 && output["width"].toInt(0) < minWidth) {
-        v.issues.append(QString("画面宽度不足（%1 < %2）").arg(output["width"].toInt(0)).arg(minWidth));
-        penalty += 0.45;
-    }
-    if (minHeight > 0 && output["height"].toInt(0) < minHeight) {
-        v.issues.append(QString("画面高度不足（%1 < %2）").arg(output["height"].toInt(0)).arg(minHeight));
-        penalty += 0.45;
-    }
-    const double minDuration = qcSpec["min_duration"].toDouble(0.0);
-    if (minDuration > 0.0 && output["duration"].toDouble(0.0) < minDuration) {
-        v.issues.append(QString("媒体时长不足（%1s < %2s）").arg(output["duration"].toDouble(0.0)).arg(minDuration));
-        penalty += 0.45;
-    }
-    if (output.contains("quality_score") && output["quality_score"].isDouble()) {
-        v.score = qBound(0.0, output["quality_score"].toDouble(), 1.0);
-    } else {
-        v.score = qBound(0.0, 1.0 - penalty, 1.0);
-    }
-    const double minScore = qcSpec["min_score"].toDouble(0.7);
-    if (v.score < minScore && v.issues.isEmpty()) {
-        v.issues.append(QString("综合质检分 %1 低于门槛 %2").arg(v.score, 0, 'f', 2).arg(minScore, 0, 'f', 2));
-    }
-    v.passed = v.issues.isEmpty() && v.score >= minScore;
-    v.critique = v.issues.isEmpty() ? QString() : QString("[%1] %2").arg(node["title"].toString(), v.issues.join("；"));
+    const auto dual = ProductionQuality::evaluateDualLayerQc(node, output, qcSpec);
+    v.passed = dual.passed;
+    v.hardPassed = dual.hardPassed;
+    v.semanticPassed = dual.semanticPassed;
+    v.score = dual.score;
+    v.hardScore = dual.hardScore;
+    v.semanticScore = dual.semanticScore;
+    v.issues = dual.hardIssues + dual.semanticIssues;
+    v.repairPromptHint = dual.repairPromptHint;
+    v.critique = dual.critique.isEmpty() ? QString() : QString("[%1] %2").arg(node["title"].toString(), dual.critique);
+    v.breakdown = dual.toJson();
     return v;
 }
 
@@ -734,8 +970,10 @@ Object loadTemplate(const Store &store, const QString &workflowId) {
 }
 
 Object startRun(Store &store, const QString &projectId, const Object &workflow, const Object &inputs,
-                const QString &preferredDeployment, const NodeExecutor &executor, const QcEvaluator &qcEval) {
+                const QString &preferredDeployment, const NodeExecutor &executor, const QcEvaluator &qcEval,
+                const QString &qualityTier) {
     validateAndOrder(workflow);
+    const QString tier = (qualityTier == "draft") ? QStringLiteral("draft") : QStringLiteral("final");
     Object run{{"schema", "fbwx-workflow-run/1"},
                {"id", uid("wfr")},
                {"project_id", projectId},
@@ -744,6 +982,7 @@ Object startRun(Store &store, const QString &projectId, const Object &workflow, 
                {"workflow", workflow},
                {"inputs", inputs},
                {"preferred_deployment", preferredDeployment},
+               {"quality_tier", tier},
                {"status", "running"},
                {"started_at", nowSeconds()},
                {"updated_at", nowSeconds()},
@@ -986,6 +1225,36 @@ Array runTests() {
         needLocal(states["branch_fail"].toObject()["status"].toString() == "needs_review",
                   "失败分支未进入人工复核状态");
         needLocal(resumed["status"].toString() == "partial_failed", "部分失败汇总状态错误");
+    });
+
+    test("草稿/终稿双档位独立缓存与双层质检明细落盘", [&] {
+        QTemporaryDir dir;
+        Store store(dir.path());
+        Object wf{
+            {"schema", "fbwx-workflow/1"},
+            {"id", "tier-cache-test"},
+            {"name", "双档位缓存与质检测试"},
+            {"nodes", Array{
+                Object{{"id", "render"},
+                       {"title", "画面生成"},
+                       {"type", "image_batch"},
+                       {"params", Object{{"prompt", "霓虹雨夜"}}},
+                       {"qc", Object{{"min_width", 1024}, {"min_score", 0.80}, {"max_attempts", 2}}}}}}};
+        int calls = 0;
+        NodeExecutor exec = [&](const Object &, const Object &, const LocalProviders::Provider &p, const QString &,
+                                int) -> NodeExecution {
+            ++calls;
+            return {true, Object{{"width", 1920}, {"height", 1080}, {"text", "ok"}, {"quality_score", 0.92}}, {}, 25.0,
+                    p.id, p.deployment};
+        };
+        const auto draftRun = startRun(store, "proj-tier", wf, {}, {}, exec, {}, "draft");
+        needLocal(calls == 1 && draftRun["quality_tier"].toString() == "draft", "草稿档首次运行异常");
+        const auto draftAgain = startRun(store, "proj-tier", wf, {}, {}, exec, {}, "draft");
+        needLocal(calls == 1 && draftAgain["metrics"].toObject()["cache_hits"].toInt() == 1, "草稿档重复运行未命中缓存");
+        const auto finalRun = startRun(store, "proj-tier", wf, {}, {}, exec, {}, "final");
+        needLocal(calls == 2 && finalRun["quality_tier"].toString() == "final", "切换终稿档未隔离草稿缓存");
+        const auto st = finalRun["node_states"].toObject()["render"].toObject();
+        needLocal(st["qc_breakdown"].toObject()["schema"].toString() == "fbwx-dual-qc/1", "缺少双层质检明细");
     });
 
     return checks;

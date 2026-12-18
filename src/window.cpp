@@ -992,16 +992,22 @@ Window::Window(QString data, QString app, QString skill)
     archive_ = new Archive(store_);
     root_->addWidget(archive_);
     buildWorkspace();
-    auto updateEntry = archive_->makeButton("检查更新", archive_->tools_, [this] { showUpdates(); });
-    updateEntry->setObjectName("desktopUpdateEntry");
-    archive_->tools_->layout()->addWidget(updateEntry);
-    archive_->tools_->layout()->addWidget(archive_->makeButton("问题报告", archive_->tools_, [this] { showSupportReport(); }));
     auto providerEntry = archive_->makeButton("模型线路", archive_->tools_, [this] { ProviderSettingsDialog dialog(store_, this); dialog.exec(); });
     providerEntry->setObjectName("providerSettingsEntry");
     archive_->tools_->layout()->addWidget(providerEntry);
     auto onboardingEntry = archive_->makeButton("快速向导", archive_->tools_, [this] { openOnboardingWizard(); });
     onboardingEntry->setObjectName("onboardingWizardEntry");
     archive_->tools_->layout()->addWidget(onboardingEntry);
+    auto moreEntry = archive_->makeButton("更多 ▾", archive_->tools_, [this] {
+        QMenu menu(this);
+        auto *upd = menu.addAction("检查更新");
+        auto *rep = menu.addAction("问题报告");
+        auto *chosen = menu.exec(QCursor::pos());
+        if (chosen == upd) showUpdates();
+        else if (chosen == rep) showSupportReport();
+    });
+    moreEntry->setObjectName("archiveMoreEntry");
+    archive_->tools_->layout()->addWidget(moreEntry);
     connect(updater_, &DesktopUpdater::updateAvailable, this, [this](const QString &version) {
         statusBar()->showMessage("发现新版本 " + version + "，可打开检查更新查看。", 12000);
     });
@@ -1849,8 +1855,15 @@ void Window::renderRail() {
         else if (job["status"] == "failed") ++failed;
     }
 
-    // Card 1: Current Agent Turn
-    auto *turnBox = makeCard("本回合状态", active.isEmpty() ? "#6B7082" : "#8B6DFF");
+    // Card 1: Current Project & Turn Status (merged for zero clutter)
+    auto *turnBox = makeCard("工程与状态", active.isEmpty() ? "#3AD29F" : "#8B6DFF");
+    auto *stats = label(QString("%1 场  ·  %2 镜  ·  REV %3")
+                            .arg(project_["scenes"].toArray().size())
+                            .arg(project_["shots"].toArray().size())
+                            .arg(project_["revision"].toInt()),
+                        "mono");
+    stats->setStyleSheet("font-family:'Cascadia Mono','Consolas';font-size:11px;color:#CFD3E2;");
+    turnBox->addWidget(stats);
     QString runText = "空闲，等待你的指令";
     if (!active.isEmpty()) {
         const auto summary = s(active, "live_thinking_summary").trimmed();
@@ -1858,15 +1871,11 @@ void Window::renderRail() {
             : " · " + fontMetrics().elidedText(summary, Qt::ElideRight, 200));
     }
     auto *runLabel = label(runText, "cardBody");
-    runLabel->setStyleSheet(QString("font-size:12px;color:%1;").arg(active.isEmpty() ? "#A4A8B8" : "#F2F1EC"));
+    runLabel->setStyleSheet(QString("font-size:12px;color:%1;").arg(active.isEmpty() ? "#959BB0" : "#F5F4F0"));
     runLabel->setWordWrap(true);
     turnBox->addWidget(runLabel);
-    if (!active.isEmpty()) {
-        auto *idLabel = label(s(active, "id"), "mono");
-        turnBox->addWidget(idLabel);
-    }
 
-    // Card 2: Hybrid Compute Fabric Snapshot (Online / Local / Remote Server)
+    // Card 2: Hybrid Compute Fabric Snapshot (Online / Local / Remote Server) + Quick Launchers
     int onlineCount = 0, localCount = 0, remoteCount = 0;
     for (const auto &entry : LocalProviders::load(store_)) {
         const auto p = entry.toObject();
@@ -1883,27 +1892,21 @@ void Window::renderRail() {
                                  "mono");
     computeMetrics->setStyleSheet("font-family:'Cascadia Mono','Consolas';font-size:11px;color:#CFD3E2;");
     computeBox->addWidget(computeMetrics);
-    auto *openCompute = button("管理算力与回退", [this] {
+    auto *computeActions = new QHBoxLayout;
+    computeActions->setSpacing(6);
+    auto *openCompute = button("算力线路", [this] {
         ProviderSettingsDialog dialog(store_, this);
         dialog.exec();
         renderRail();
     });
     openCompute->setProperty("chip", true);
     openCompute->setFixedHeight(26);
-    computeBox->addWidget(openCompute);
-
-    // Card 3: Production Queue
-    auto *queueBox = makeCard("制作队列", failed > 0 ? "#FF6B78" : (running > 0 ? "#8B6DFF" : "#3AD29F"));
-    auto *counts = label(QString("排队 %1  ·  执行 %2  ·  失败 %3").arg(queued).arg(running).arg(failed), "mono");
-    counts->setStyleSheet(QString("font-family:'Cascadia Mono','Consolas';font-size:11px;color:%1;")
-                              .arg(failed ? "#FF8792" : "#CFD3E2"));
-    queueBox->addWidget(counts);
-    if (stage_ != 5) {
-        auto *openQ = button("打开制作队列", [this] { showStage(5); });
-        openQ->setProperty("chip", true);
-        openQ->setFixedHeight(26);
-        queueBox->addWidget(openQ);
-    }
+    auto *openWfQuick = button("2D 工作流", [this] { openWorkflowStudio(); });
+    openWfQuick->setProperty("chip", true);
+    openWfQuick->setFixedHeight(26);
+    computeActions->addWidget(openCompute, 1);
+    computeActions->addWidget(openWfQuick, 1);
+    computeBox->addLayout(computeActions);
 
     int pending = 0;
     for (const auto &value : VideoSubmission::proposals(store_, s(project_, "id")))
@@ -1919,9 +1922,13 @@ void Window::renderRail() {
         pendingBox->addWidget(goChat);
     }
 
-    // Card 4: Recent Deliverables
+    // Card 3: Production Queue & Recent Deliverables (merged cleanly)
     const auto media = store_.media(s(project_, "id"));
-    auto *mediaBox = makeCard("最近成果");
+    auto *mediaBox = makeCard("队列与最近成果", failed > 0 ? "#FF6B78" : (running > 0 ? "#8B6DFF" : "#6B7082"));
+    auto *counts = label(QString("排队 %1  ·  执行 %2  ·  失败 %3").arg(queued).arg(running).arg(failed), "mono");
+    counts->setStyleSheet(QString("font-family:'Cascadia Mono','Consolas';font-size:11px;color:%1;")
+                              .arg(failed ? "#FF8792" : "#959BB0"));
+    mediaBox->addWidget(counts);
     int shown = 0;
     for (int index = media.size() - 1; index >= 0 && shown < 3; --index) {
         const auto item = media[index].toObject();
@@ -1943,17 +1950,7 @@ void Window::renderRail() {
         mediaBox->addWidget(empty);
     }
 
-    // Card 5: Project Overview
-    auto *projBox = makeCard("当前工程");
-    auto *stats = label(QString("%1 场  ·  %2 镜  ·  REV %3")
-                            .arg(project_["scenes"].toArray().size())
-                            .arg(project_["shots"].toArray().size())
-                            .arg(project_["revision"].toInt()),
-                        "mono");
-    stats->setStyleSheet("font-family:'Cascadia Mono','Consolas';font-size:11px;color:#A4A8B8;");
-    projBox->addWidget(stats);
     railBody_->addStretch(1);
-
     rail_->setVisible(railVisible_ && width() >= 1280 && stage_ != 4 && stage_ != 7);
     if (railToggle_) railToggle_->setChecked(railVisible_);
 }
@@ -2245,9 +2242,8 @@ void Window::refresh(bool force) {
     pageCode_->setText("  /  " + stages[stage_]);
     scroll_->setVisible(stage_ != 7);
     if (canvas_) canvas_->setVisible(stage_ == 7);
-    if(auto composerWrap=findChild<QWidget*>("composerWrap"))composerWrap->setVisible(stage_!=7 && stage_!=5 && stage_!=8);
+    if (auto composerWrap = findChild<QWidget *>("composerWrap")) composerWrap->setVisible(stage_ == 0);
     pageTitle_->setText(stages[stage_]);
-    if (runChip_) runChip_->setVisible(stage_ != 5 && width() >= 1120);
     if (railToggle_) railToggle_->setVisible(width() >= 1280 && stage_ != 4 && stage_ != 7);
     renderRail();
     pageTitle_->setVisible(true);
@@ -2272,8 +2268,10 @@ void Window::refresh(bool force) {
             if (job["status"] == "queued") ++queued;
             else if (job["status"] == "running") ++running;
         }
+        const bool hasActivity = !runningAgent_.isEmpty() || running > 0 || queued > 0;
+        runChip_->setVisible(stage_ != 5 && width() >= 1120 && hasActivity);
         if (!runningAgent_.isEmpty() || running > 0) {
-            runChip_->setText("导演执行中  ·  查看");
+            runChip_->setText("● 导演执行中  ·  查看");
             runChip_->setProperty("active", true);
         } else if (queued > 0) {
             runChip_->setText(QString("排队 %1 项  ·  查看").arg(queued));
@@ -2715,10 +2713,15 @@ void Window::renderChat() {
             ? "项目已保存原稿。可以直接提出改编要求，或打开已有分镜继续制作。"
             : "描述你想拍的画面，或拖入剧本、参考图和需要处理的文件。", "muted"));
         auto links = new QHBoxLayout;
+        links->setSpacing(8);
         auto start = button("写下需求", [this] { composer_->setFocus(Qt::OtherFocusReason); });
         start->setObjectName("welcomeCompose");
+        start->setFixedHeight(34);
         links->addWidget(start);
-        links->addWidget(button(hasScript ? "打开项目剧本" : "导入剧本", [this] {
+        auto wfLaunch = button("⚡ 打开 2D 工作流编排台", [this] { openWorkflowStudio(); });
+        wfLaunch->setFixedHeight(34);
+        links->addWidget(wfLaunch);
+        auto scriptBtn = button(hasScript ? "打开项目剧本" : "导入剧本", [this] {
             if (!s(project_, "source").trimmed().isEmpty()) { showStage(1); return; }
             auto file = QFileDialog::getOpenFileName(this, "导入原稿", {}, "剧本 (*.txt *.md)");
             if (file.isEmpty())
@@ -2728,10 +2731,36 @@ void Window::renderChat() {
                 throw Failure("原稿需小于 300 KB");
             savePatch({{"source", QString::fromUtf8(bytes)}}, "导入剧本原文");
             composer_->setFocus();
-        }));
-        links->addWidget(button("添加文件", [this] { importMedia(true); }));
+        });
+        scriptBtn->setFixedHeight(34);
+        links->addWidget(scriptBtn);
+        auto computeBtn = button("🔌 配置本机 / 在线算力", [this] {
+            ProviderSettingsDialog dialog(store_, this);
+            dialog.exec();
+            renderRail();
+        });
+        computeBtn->setFixedHeight(34);
+        links->addWidget(computeBtn);
         links->addStretch();
         welcome->addLayout(links);
+
+        // One-click starter prompt chips so new users never face a blank screen
+        auto promptRow = new QHBoxLayout;
+        promptRow->setSpacing(8);
+        for (const auto &promptText : QStringList{
+                 "帮我拆解一个 15 秒霓虹科幻预告片并生成分镜清单",
+                 "为当前主角生成角色四视图与跨镜一致性设定锚点",
+                 "核查当前项目还缺哪些环节，并直接给出下一步排产方案"}) {
+            auto *chip = button("↗ " + promptText, [this, promptText] {
+                composer_->setPlainText(promptText);
+                composer_->setFocus(Qt::OtherFocusReason);
+            });
+            chip->setProperty("chip", true);
+            chip->setFixedHeight(30);
+            promptRow->addWidget(chip);
+        }
+        promptRow->addStretch();
+        welcome->addLayout(promptRow);
         welcome->addStretch(2);
         contentLayout_->addWidget(chatWelcome_);
         auto chatView = new DirectorChatView([this] {

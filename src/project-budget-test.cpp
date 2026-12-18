@@ -166,7 +166,7 @@ Array projectBudgetTests(const QString &appRoot, const QString &skillRoot) {
         bool denied = false; try { ProjectBudget::validateSnapshot(wrong, "project"); } catch (const Failure &) { denied = true; }
         need(denied, "跨项目币种账目被错误采用");
     });
-    ProjectBudgetPanel panel(cloud, "project", nullptr, {}, true); panel.setAttribute(Qt::WA_ShowWithoutActivating); panel.show();
+    ProjectBudgetPanel panel(cloud, "project", nullptr, {}, true); panel.setAttribute(Qt::WA_ShowWithoutActivating); panel.setAttribute(Qt::WA_DontShowOnScreen); panel.show();
     test("只读费用面板无项目预算金额保存启停入口且unknown不伪造零", [&] {
         need(!panel.findChild<QLineEdit *>("budgetAmount") && !panel.findChild<QCheckBox *>("budgetEnabled") &&
              !panel.findChild<QPushButton *>("saveProjectBudget") && !panel.findChild<QPushButton *>("pauseProjectBudget"), "仍暴露项目预算配置入口");

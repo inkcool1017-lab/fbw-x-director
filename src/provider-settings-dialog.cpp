@@ -62,6 +62,40 @@ ProviderSettingsDialog::ProviderSettingsDialog(Store &store, QWidget *parent)
     hint->setWordWrap(true);
     layout->addWidget(hint);
 
+    // One-click quick-add bar for the most common Online / Local / Remote Server engines
+    auto *quickRow = new QHBoxLayout;
+    quickRow->setSpacing(6);
+    auto *quickCap = new QLabel("一键接入常用算力：", this);
+    quickCap->setObjectName("fieldLabel");
+    quickRow->addWidget(quickCap);
+    for (const auto &pair : QList<QPair<QString, QString>>{
+             {"+ DeepSeek", "deepseek"},
+             {"+ 本机 Ollama", "ollama"},
+             {"+ 本机 ComfyUI", "comfyui"},
+             {"+ 本机 Tela H3", "tela"},
+             {"+ 私有 GPU 服务器", "remote"}}) {
+        auto *qbtn = new QPushButton(pair.first, this);
+        qbtn->setProperty("chip", true);
+        qbtn->setFixedHeight(28);
+        connect(qbtn, &QPushButton::clicked, this, [this, keyword = pair.second] {
+            for (int i = 0; i < presets_.size(); ++i) {
+                const auto item = presets_[i].toObject();
+                const QString hay = (item["id"].toString() + " " + item["name"].toString() + " " +
+                                     item["protocol"].toString() + " " + item["deployment"].toString())
+                                        .toLower();
+                if (hay.contains(keyword)) {
+                    presetPicker_->setCurrentIndex(i);
+                    addFromPreset();
+                    return;
+                }
+            }
+            addFromPreset();
+        });
+        quickRow->addWidget(qbtn);
+    }
+    quickRow->addStretch();
+    layout->addLayout(quickRow);
+
     auto *body = new QHBoxLayout;
     auto *left = new QVBoxLayout;
     left->setSpacing(8);

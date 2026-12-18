@@ -17,9 +17,15 @@ struct NodeExecution {
 
 struct QcVerdict {
     bool passed = true;
+    bool hardPassed = true;
+    bool semanticPassed = true;
     double score = 1.0;
+    double hardScore = 1.0;
+    double semanticScore = 1.0;
     QStringList issues;
+    QString repairPromptHint;
     QString critique;
+    Object breakdown;
 };
 
 // Injectable executor for deterministic offline testing and real runtime execution.
@@ -36,7 +42,8 @@ QStringList validateAndOrder(const Object &workflow);
 
 // Computes deterministic content-addressed digest for incremental DAG caching.
 QString computeNodeDigest(const Object &node, const Object &resolvedInput, const QString &providerFingerprint,
-                          const QMap<QString, QString> &upstreamDigests);
+                          const QMap<QString, QString> &upstreamDigests,
+                          const QString &qualityTier = QStringLiteral("final"));
 
 // Evaluates built-in quality gate (score, required_keys, non-empty text, min_width/min_height/min_duration).
 QcVerdict evaluateQc(const Object &node, const Object &output, const Object &qcSpec);
@@ -58,7 +65,7 @@ Object loadTemplate(const Store &store, const QString &workflowId);
 //   - Human-in-the-loop pause points (`human_gate`)
 Object startRun(Store &store, const QString &projectId, const Object &workflow, const Object &inputs = {},
                 const QString &preferredDeployment = {}, const NodeExecutor &executor = {},
-                const QcEvaluator &qcEval = {});
+                const QcEvaluator &qcEval = {}, const QString &qualityTier = QStringLiteral("final"));
 
 Object resumeRun(Store &store, const QString &runId, const NodeExecutor &executor = {},
                  const QcEvaluator &qcEval = {});

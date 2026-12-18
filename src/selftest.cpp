@@ -2855,6 +2855,20 @@ int runSelfTests(const QString &appRoot, const QString &skillRoot, const QString
             QRect(controls->mapTo(&host, QPoint()), controls->size()), true) && hit == HTCAPTION;
         require(blankDrag, "顶栏空白区无法触发窗口拖动");
 
+        // Verify 2D Visual DAG Canvas renders and switches cleanly with list view
+        auto *dagGraph = wf->findChild<QGraphicsView *>("workflowDagGraph");
+        auto *listModeBtn = wf->findChild<QPushButton *>("workflowListModeBtn");
+        auto *graphModeBtn = wf->findChild<QPushButton *>("workflowGraphModeBtn");
+        require(dagGraph && dagGraph->isVisible() && dagGraph->scene() && !dagGraph->scene()->items().isEmpty(),
+                "2D 可视化 DAG 画布未渲染节点");
+        require(listModeBtn && graphModeBtn, "缺少 2D 画布 / 列表视图切换按钮");
+        listModeBtn->click();
+        QApplication::processEvents();
+        require(!dagGraph->isVisible(), "切换至列表视图后画布未隐藏");
+        graphModeBtn->click();
+        QApplication::processEvents();
+        require(dagGraph->isVisible(), "切回 2D 画布视图失败");
+
         // Verify DialogFrame caption title uses readable high-contrast text (not legacy #252c25)
         QDialog sampleDialog(&host);
         sampleDialog.setWindowTitle("对比度回归弹窗");
@@ -3554,9 +3568,21 @@ void Window::runSmokeTest(const QString &directory) {
         checks.append(Object{{"page", "media-review-integration"}, {"passed", false}, {"error", QString::fromUtf8(error.what())}});
     }
     resize(1440, 940);
-    // Capture WorkflowStudio & H3Workbench for visual layout inspection
+    // Capture WorkflowStudio 2D DAG Canvas (paused at human_gate + completed run) & H3Workbench
     openWorkflowStudio();
     settle();
+    if (auto *runBtn = workflowStudio_->findChild<QPushButton *>("primary")) {
+        runBtn->click();
+        settle();
+        grab().save(directory + "/workflow-studio-dag-paused.png");
+        for (auto *b : workflowStudio_->findChildren<QPushButton *>()) {
+            if (b->text().contains("批准")) {
+                b->click();
+                settle();
+                break;
+            }
+        }
+    }
     grab().save(directory + "/workflow-studio.png");
     H3Workbench::saveConfig(store_, {{"studio_url", "http://127.0.0.1:17860/"}, {"auto_start", false}});
     openH3Workbench();

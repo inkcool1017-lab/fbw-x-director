@@ -1,5 +1,7 @@
 #include "production-quality.h"
 
+#include <QFileInfo>
+#include <QImageReader>
 #include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
@@ -191,6 +193,166 @@ Object buildAudioMixFilter(bool hasDialogue, bool hasBgm, bool hasSfx, double bg
                   {"filter_complex", steps.join(";")}};
 }
 
+Object DualQcResult::toJson() const {
+    return Object{{"schema", "fbwx-dual-qc/1"},
+                  {"passed", passed},
+                  {"hard_passed", hardPassed},
+                  {"semantic_passed", semanticPassed},
+                  {"score", score},
+                  {"hard_score", hardScore},
+                  {"semantic_score", semanticScore},
+                  {"hard_issues", QJsonArray::fromStringList(hardIssues)},
+                  {"semantic_issues", QJsonArray::fromStringList(semanticIssues)},
+                  {"repair_prompt_hint", repairPromptHint},
+                  {"critique", critique}};
+}
+
+DualQcResult evaluateDualLayerQc(const Object &node, const Object &output, const Object &qcSpec,
+                                 const Object &anchorContext, const SemanticQcHook &vlmHook) {
+    DualQcResult r;
+    if (qcSpec.isEmpty() && !vlmHook) return r;
+
+    // ---- Layer 1: Hard Technical QC ----
+    double hardPenalty = 0.0;
+    QStringList repairHints;
+
+    if (qcSpec["require_non_empty"].toBool(false)) {
+        const bool hasContent = !output.isEmpty() &&
+                                (!output["text"].toString().trimmed().isEmpty() || !output["media_id"].toString().isEmpty() ||
+                                 !output["file_path"].toString().isEmpty() || !output["items"].toArray().isEmpty() ||
+                                 output["bytes"].toInt(0) > 0);
+        if (!hasContent) {
+            r.hardIssues.append("节点输出为空");
+            repairHints.append("必须返回完整非空内容或媒体文件");
+            hardPenalty += 0.65;
+        }
+    }
+
+    for (const auto &reqKey : qcSpec["required_keys"].toArray()) {
+        const QString k = reqKey.toString();
+        if (!output.contains(k) || output[k].isNull() || (output[k].isString() && output[k].toString().trimmed().isEmpty())) {
+            r.hardIssues.append("缺少必填字段：" + k);
+            repairHints.append("补充必填字段 " + k);
+            hardPenalty += 0.35;
+        }
+    }
+
+    int actualWidth = output["width"].toInt(0);
+    int actualHeight = output["height"].toInt(0);
+    const QString filePath = output["file_path"].toString().trimmed();
+    if (!filePath.isEmpty()) {
+        const QFileInfo fi(filePath);
+        if (!fi.exists() || fi.size() <= 0) {
+            r.hardIssues.append("产出媒体文件不存在或为空：" + fi.fileName());
+            repairHints.append("确保媒体生成并完整写入磁盘");
+            hardPenalty += 0.70;
+        } else if (actualWidth <= 0 || actualHeight <= 0) {
+            QImageReader reader(filePath);
+            const QSize imgSize = reader.size();
+            if (imgSize.isValid()) {
+                actualWidth = imgSize.width();
+                actualHeight = imgSize.height();
+            }
+        }
+    }
+
+    const int minWidth = qcSpec["min_width"].toInt(0);
+    const int minHeight = qcSpec["min_height"].toInt(0);
+    if (minWidth > 0 && actualWidth < minWidth) {
+        r.hardIssues.append(QString("画面宽度不足（%1 < %2）").arg(actualWidth).arg(minWidth));
+        repairHints.append(QString("提升输出分辨率，宽度不低于 %1px").arg(minWidth));
+        hardPenalty += 0.45;
+    }
+    if (minHeight > 0 && actualHeight < minHeight) {
+        r.hardIssues.append(QString("画面高度不足（%1 < %2）").arg(actualHeight).arg(minHeight));
+        repairHints.append(QString("提升输出分辨率，高度不低于 %1px").arg(minHeight));
+        hardPenalty += 0.45;
+    }
+
+    const double minDuration = qcSpec["min_duration"].toDouble(0.0);
+    if (minDuration > 0.0 && output["duration"].toDouble(0.0) < minDuration) {
+        r.hardIssues.append(QString("媒体时长不足（%1s < %2s）").arg(output["duration"].toDouble(0.0)).arg(minDuration));
+        repairHints.append(QString("保证视频/音频有效时长不低于 %1 秒").arg(minDuration));
+        hardPenalty += 0.45;
+    }
+
+    if (output["black_frame_ratio"].toDouble(0.0) > 0.25) {
+        r.hardIssues.append("检测到高比例黑帧/闪烁异常");
+        repairHints.append("避免黑场闪烁，保持镜头曝光与主体可见");
+        hardPenalty += 0.50;
+    }
+    if (output["silent_audio"].toBool(false)) {
+        r.hardIssues.append("检测到静音音轨");
+        repairHints.append("确保对白或配乐轨包含有效音频电平");
+        hardPenalty += 0.40;
+    }
+
+    r.hardScore = qBound(0.0, 1.0 - hardPenalty, 1.0);
+    r.hardPassed = r.hardIssues.isEmpty();
+
+    // ---- Layer 2: Semantic / VLM Visual Consistency QC ----
+    double semScore = 1.0;
+    if (vlmHook) {
+        const Object vlm = vlmHook(node, output, anchorContext);
+        if (vlm.contains("score") && vlm["score"].isDouble()) {
+            semScore = qBound(0.0, vlm["score"].toDouble(), 1.0);
+        }
+        for (const auto &iss : vlm["issues"].toArray()) {
+            const QString s = iss.toString().trimmed();
+            if (!s.isEmpty()) r.semanticIssues.append(s);
+        }
+        const QString hint = vlm["repair_hint"].toString().trimmed();
+        if (!hint.isEmpty()) repairHints.append(hint);
+    } else if (output.contains("vlm_review") && output["vlm_review"].isObject()) {
+        const auto vlm = output["vlm_review"].toObject();
+        if (vlm.contains("score") && vlm["score"].isDouble()) semScore = qBound(0.0, vlm["score"].toDouble(), 1.0);
+        for (const auto &iss : vlm["issues"].toArray()) {
+            const QString s = iss.toString().trimmed();
+            if (!s.isEmpty()) r.semanticIssues.append(s);
+        }
+        const QString hint = vlm["repair_hint"].toString().trimmed();
+        if (!hint.isEmpty()) repairHints.append(hint);
+    } else if (output.contains("quality_score") && output["quality_score"].isDouble()) {
+        semScore = qBound(0.0, output["quality_score"].toDouble(), 1.0);
+    }
+
+    // Consistency anchor compliance check if project anchors are required
+    if (qcSpec["require_anchors"].toBool(false) && !anchorContext.isEmpty()) {
+        const QString expectedFp = anchorContext["anchor_fingerprint"].toString();
+        const QString actualFp = output["anchor_fingerprint"].toString();
+        if (!expectedFp.isEmpty() && actualFp != expectedFp) {
+            r.semanticIssues.append("未注入跨镜角色/场景一致性锚点指纹");
+            repairHints.append("注入已锁定角色与场景参考锚点，确保跨镜外貌与服装一致");
+            semScore = qMin(semScore, 0.55);
+        }
+    }
+
+    const double minScore = qcSpec["min_score"].toDouble(0.75);
+    r.semanticScore = qBound(0.0, semScore, 1.0);
+    r.semanticPassed = r.semanticIssues.isEmpty() && r.semanticScore >= minScore;
+
+    // Combine hard + semantic scores cleanly (respecting explicit quality_score if hard passed)
+    if (output.contains("quality_score") && output["quality_score"].isDouble() && !vlmHook && r.hardPassed) {
+        r.score = r.semanticScore;
+    } else {
+        r.score = qBound(0.0, 0.55 * r.hardScore + 0.45 * r.semanticScore, 1.0);
+        if (!r.hardPassed) r.score = qMin(r.score, r.hardScore);
+    }
+
+    r.passed = r.hardPassed && r.semanticPassed && r.score >= minScore;
+    r.repairPromptHint = repairHints.join("；");
+
+    QStringList allIssues = r.hardIssues + r.semanticIssues;
+    if (!r.passed && allIssues.isEmpty()) {
+        allIssues.append(QString("综合质检分不足（%1 < %2）").arg(r.score, 0, 'f', 2).arg(minScore, 0, 'f', 2));
+    }
+    r.critique = allIssues.join("；");
+    if (!r.repairPromptHint.isEmpty() && !r.critique.contains(r.repairPromptHint)) {
+        r.critique = r.critique.isEmpty() ? r.repairPromptHint : (r.critique + " | 修复建议：" + r.repairPromptHint);
+    }
+    return r;
+}
+
 Array runTests() {
     Array checks;
     auto test = [&](const QString &name, const std::function<void()> &run) {
@@ -262,6 +424,32 @@ Array runTests() {
         const QString graph = mix["filter_complex"].toString();
         needLocal(graph.contains("sidechaincompress") && graph.contains("amix=inputs=3") && graph.contains("loudnorm=I=-14"),
                   "多轨混音滤镜图缺失核心处理节点");
+    });
+
+    test("双层自动质检（硬技术指标 + VLM 语义一致性）识别异常并生成可执行的修复提示词", [&] {
+        const Object node{{"id", "shot_img"}, {"type", "image_batch"}};
+        const Object qcSpec{{"min_width", 1024}, {"min_score", 0.80}, {"require_anchors", true}};
+        const Object anchors{{"anchor_fingerprint", "fp-hero-v2"}};
+        const Object badOutput{{"width", 512}, {"height", 512}, {"black_frame_ratio", 0.35}, {"anchor_fingerprint", ""}};
+
+        SemanticQcHook vlm = [](const Object &, const Object &, const Object &) {
+            return Object{{"score", 0.48},
+                          {"issues", Array{"人物面部轻微畸变", "服装颜色偏离定妆锚点"}},
+                          {"repair_hint", "严格保持深炭色机能风衣与自然五官比例"}};
+        };
+        const auto badVerdict = evaluateDualLayerQc(node, badOutput, qcSpec, anchors, vlm);
+        needLocal(!badVerdict.passed && !badVerdict.hardPassed && !badVerdict.semanticPassed,
+                  "双层质检未拦截低分辨率/黑帧/脸崩产出");
+        needLocal(badVerdict.repairPromptHint.contains("1024") && badVerdict.repairPromptHint.contains("机能风衣"),
+                  "未生成可执行修复提示词");
+
+        const Object goodOutput{{"width", 1920}, {"height", 1080}, {"black_frame_ratio", 0.0}, {"anchor_fingerprint", "fp-hero-v2"}};
+        SemanticQcHook goodVlm = [](const Object &, const Object &, const Object &) {
+            return Object{{"score", 0.94}, {"issues", Array{}}};
+        };
+        const auto goodVerdict = evaluateDualLayerQc(node, goodOutput, qcSpec, anchors, goodVlm);
+        needLocal(goodVerdict.passed && goodVerdict.hardPassed && goodVerdict.semanticPassed && goodVerdict.score >= 0.90,
+                  "高质量达标产出被误判");
     });
 
     return checks;
