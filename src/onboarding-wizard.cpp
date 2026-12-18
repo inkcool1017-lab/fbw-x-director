@@ -128,7 +128,7 @@ OnboardingWizard::OnboardingWizard(Store &store, QWidget *parent)
     setMinimumSize(900, 620);
     setStyleSheet(R"(
         QDialog { background:#0E1016; color:#F2F1EC; }
-        QLabel#title { font-family:'Segoe UI Variable Display','Noto Sans SC'; color:#F7F6F2; font-size:21px; font-weight:700; }
+        QLabel#title { font-family:'Segoe UI Variable Display','Microsoft YaHei UI'; color:#FFFFFF; font-size:21px; font-weight:700; }
         QLabel#banner { background:#151824; color:#DFD8FF; border:1px solid rgba(139,109,255,0.34); border-radius:10px; padding:11px 14px; }
     )");
 

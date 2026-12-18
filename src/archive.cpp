@@ -507,8 +507,10 @@ void Archive::layoutControls() {
     const int edge = qBound(23, qRound(width() * .032), 64), top = height() <= 760 ? 24 : 32;
     const bool compact = width() < 1000;
     tools_->adjustSize();
-    const int controlsReserve = width() >= 1380 ? 132 : edge;
-    tools_->move(width() - controlsReserve - tools_->width(), top);
+    // Always keep top-right tool bar clear below the 32px frameless windowControls strip
+    // and aligned flush with the right grid margin at every window width.
+    const int toolsTop = 42;
+    tools_->move(qMax(edge, width() - edge - tools_->width()), toolsTop);
     if (recentPanel_) {
         recentPanel_->adjustSize();
         const int panelWidth = qBound(232, qRound(width() * .21), 320);
@@ -550,7 +552,8 @@ void Archive::layoutControls() {
     inspector_->move(x, qMax(top + 115, qMin(qRound(height() * .40), footerTop - inspector_->height() - 16)));
     left_->resize(left_->sizeHint().expandedTo(QSize(110, 48)));
     right_->resize(right_->sizeHint().expandedTo(QSize(110, 48)));
-    const int sideTop = qMin(qRound(height() * .29), inspector_->y() - qMax(left_->height(), right_->height()) - 14);
+    const int sideTop = qMax(tools_->geometry().bottom() + 14,
+                             qMin(qRound(height() * .29), inspector_->y() - qMax(left_->height(), right_->height()) - 14));
     left_->move(edge, sideTop);
     right_->move(width() - edge - right_->width(), sideTop);
     close_->resize(close_->sizeHint().expandedTo(QSize(150, 44)));

@@ -1240,7 +1240,7 @@ void Window::buildWorkspace() {
     header->setObjectName("workspaceHeader");
     header->setFixedHeight(56);
     auto h = new QHBoxLayout(header);
-    h->setContentsMargins(18, 10, 152, 10);
+    h->setContentsMargins(18, 10, 156, 10);
     h->setSpacing(10);
 
     auto mark = new QLabel;
@@ -1284,8 +1284,8 @@ void Window::buildWorkspace() {
 
     projectPicker_ = new QComboBox;
     projectPicker_->setObjectName("workspaceProject");
-    projectPicker_->setMinimumWidth(140);
-    projectPicker_->setMaximumWidth(280);
+    projectPicker_->setMinimumWidth(124);
+    projectPicker_->setMaximumWidth(260);
     projectPicker_->setFixedHeight(32);
     projectPicker_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     projectPicker_->setAccessibleName("当前项目");
@@ -1308,7 +1308,8 @@ void Window::buildWorkspace() {
     auto search = button("搜索镜头、素材、工作流、任务…   Ctrl+K", [this] { openProjectPalette(); });
     search->setObjectName("projectFinderEntry");
     search->setIcon(Theme::icon("search", Theme::textMuted, 14));
-    search->setMinimumWidth(250);
+    search->setMinimumWidth(180);
+    search->setMaximumWidth(360);
     search->setFixedHeight(32);
     search->setShortcut(QKeySequence("Ctrl+K"));
     search->setToolTip("按镜头、场次、素材或任务查找  ·  Ctrl+K");
@@ -1463,7 +1464,7 @@ void Window::buildWorkspace() {
                        TeamCenterDialog dialog(store_, appRoot_, project_["id"].toString(), this);
                        dialog.exec();
                    });
-    addPlatformNav("用量与费用统计", "wallet", "workspaceUsageAnalytics",
+    addPlatformNav("用量与费用统计", "wallet", "billingDetails",
                    "打开用量与费用统计中心：查看三模算力分布、Token/媒体产出、缓存节省与导出 CSV 报表",
                    [this] { billingDetails(); });
     addPlatformNav("60 秒快速向导", "sparkle", "workspaceOnboarding",
@@ -2753,13 +2754,7 @@ void Window::renderChat() {
         messages_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
         messages_->setMinimumHeight(220);
         messages_->setMaximumWidth(chatColumnWidth);
-        messages_->document()->setDefaultStyleSheet(
-            "body{color:#E8E7E3;font-family:'Resource Han Rounded CN';font-size:14px;}"
-            "p{line-height:1.62;margin-top:8px;margin-bottom:12px;}a{color:#B7A4FF;text-decoration:none;}"
-            "pre{white-space:pre-wrap;background:#1A1D24;border:1px solid #2A2E38;padding:10px;}"
-            "code{font-family:Consolas;color:#D6CDFF;}"
-            "h2,h3{font-size:16px;font-weight:600;color:#F0EFEB;}th{border-bottom:1px solid #2A2E38;}"
-            "td{border-bottom:1px solid #262A34;}hr{color:#262A34;background:#262A34;}");
+        messages_->document()->setDefaultStyleSheet(Theme::chatDocumentCss());
         auto chatWrap = new QWidget;
         auto chatLayout = new QHBoxLayout(chatWrap);
         chatLayout->setContentsMargins(0, 0, 0, 0);

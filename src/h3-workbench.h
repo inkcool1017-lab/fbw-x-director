@@ -20,8 +20,10 @@ class H3Workbench final : public QWidget {
     class View;
     Store &store_;
     View *view_ = nullptr;
+    QWidget *placeholder_ = nullptr;
     QProcess *server_ = nullptr;
     QLabel *status_ = nullptr;
+    QLabel *placeholderStatus_ = nullptr;
     QLabel *endpointLabel_ = nullptr;
     QUrl studioUrl_;
     QString root_;

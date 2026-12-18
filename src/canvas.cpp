@@ -33,8 +33,8 @@ class CanvasCard : public QGraphicsItem {
         p->setBrush(QColor("#1E2129"));
         p->drawRoundedRect(QRectF(0, 0, 280, 220), 5, 5);
         p->setPen(QColor("#A7AAB5"));
-        QFont f("Resource Han Rounded CN");
-        f.setPixelSize(10);
+        QFont f = QApplication::font();
+        f.setPixelSize(11);
         f.setStyleStrategy(QFont::StyleStrategy(QFont::PreferAntialias | QFont::NoSubpixelAntialias));
         p->setFont(f);
         p->drawText(QRectF(16, 13, 248, 18), Qt::AlignLeft, typeName(str(node, "type")) + "  /  FBW–X");

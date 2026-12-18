@@ -1,4 +1,5 @@
 #include "window.h"
+#include "frame.h"
 #include "support-report.h"
 #include "billing.h"
 #include "project-budget.h"
@@ -36,6 +37,7 @@
 #include <QtGui/QImage>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
+#include <windows.h>
 
 namespace {
 void require(bool condition, const QString &message) {
@@ -2790,6 +2792,82 @@ int runSelfTests(const QString &appRoot, const QString &skillRoot, const QString
     appendChecks(ProductionQuality::runTests());
     appendChecks(TeamBundle::runTests());
     appendChecks(UsageAnalytics::runTests());
+    test("无边框顶栏与窗口三按钮在多尺寸下零重叠且顶栏按钮不被拖动手势吞没", [&] {
+        QTemporaryDir uiDir;
+        require(uiDir.isValid(), "无法创建 UI 几何自测目录");
+        Store uiStore(uiDir.path());
+        H3Workbench::saveConfig(uiStore, {{"studio_url", "http://127.0.0.1:17860/"}, {"auto_start", false}});
+        QWidget host;
+        host.setAttribute(Qt::WA_ShowWithoutActivating);
+        auto *hostLayout = new QVBoxLayout(&host);
+        hostLayout->setContentsMargins(0, 0, 0, 0);
+        auto *pages = new QStackedWidget(&host);
+        hostLayout->addWidget(pages);
+        auto *wf = new WorkflowStudio(uiStore, pages);
+        auto *h3 = new H3Workbench(uiStore, pages);
+        auto *arch = new Archive(uiStore, pages);
+        pages->addWidget(wf);
+        pages->addWidget(h3);
+        pages->addWidget(arch);
+        auto *controls = ClientFrame::createWindowControls(&host, pages);
+        host.show();
+        auto checkNoOverlap = [&](QWidget *page, const QString &label) {
+            pages->setCurrentWidget(page);
+            for (const QSize sz : {QSize(1440, 940), QSize(1280, 760), QSize(1024, 700)}) {
+                host.resize(sz);
+                QApplication::processEvents();
+                const QRect ctrlRect(controls->mapTo(&host, QPoint()), controls->size());
+                for (auto *btn : page->findChildren<QPushButton *>()) {
+                    if (!btn->isVisible() || controls->isAncestorOf(btn)) continue;
+                    const QRect btnRect(btn->mapTo(&host, QPoint()), btn->size());
+                    require(!ctrlRect.intersects(btnRect),
+                            QString("%1 在 %2x%3 下按钮「%4」与窗口控制按钮重叠")
+                                .arg(label).arg(sz.width()).arg(sz.height()).arg(btn->text()));
+                }
+            }
+        };
+        checkNoOverlap(wf, "WorkflowStudio");
+        checkNoOverlap(h3, "H3Workbench");
+        checkNoOverlap(arch, "Archive");
+
+        // Verify WM_NCHITTEST does not steal clicks on header buttons while blank header still drags
+        pages->setCurrentWidget(wf);
+        host.resize(1440, 940);
+        QApplication::processEvents();
+        auto *importBtn = wf->findChild<QPushButton *>("workflowImportBtn");
+        require(importBtn != nullptr && importBtn->isVisible(), "未找到工作流导入按钮");
+        const QPoint btnCenter = importBtn->mapTo(&host, importBtn->rect().center());
+        RECT bounds{};
+        GetWindowRect(reinterpret_cast<HWND>(host.winId()), &bounds);
+        const double dpr = host.devicePixelRatioF();
+        MSG msg{};
+        msg.hwnd = reinterpret_cast<HWND>(host.winId());
+        msg.message = WM_NCHITTEST;
+        msg.lParam = MAKELPARAM(bounds.left + qRound(btnCenter.x() * dpr), bounds.top + qRound(btnCenter.y() * dpr));
+        qintptr hit = 0;
+        const bool swallowed = ClientFrame::nativeEvent(&host, &msg, &hit, 56,
+            QRect(controls->mapTo(&host, QPoint()), controls->size()), true) && hit == HTCAPTION;
+        require(!swallowed, "顶栏按钮点击区域被 WM_NCHITTEST HTCAPTION 吞没");
+
+        msg.lParam = MAKELPARAM(bounds.left + qRound(760 * dpr), bounds.top + qRound(18 * dpr));
+        hit = 0;
+        const bool blankDrag = ClientFrame::nativeEvent(&host, &msg, &hit, 56,
+            QRect(controls->mapTo(&host, QPoint()), controls->size()), true) && hit == HTCAPTION;
+        require(blankDrag, "顶栏空白区无法触发窗口拖动");
+
+        // Verify DialogFrame caption title uses readable high-contrast text (not legacy #252c25)
+        QDialog sampleDialog(&host);
+        sampleDialog.setWindowTitle("对比度回归弹窗");
+        sampleDialog.setAttribute(Qt::WA_ShowWithoutActivating);
+        auto *dl = new QVBoxLayout(&sampleDialog);
+        dl->addWidget(new QLabel("测试内容", &sampleDialog));
+        sampleDialog.show();
+        QApplication::processEvents();
+        auto *capTitle = sampleDialog.findChild<QLabel *>("dialogCaptionTitle");
+        require(capTitle && !capTitle->styleSheet().contains("#252c25"), "弹窗标题仍为暗色不可读样式");
+        sampleDialog.close();
+        host.close();
+    });
     appendChecks(LocalMedia::runTests());
     appendChecks(protectedGenerationTests(appRoot, skillRoot));
     appendChecks(LocalProductionGrant::tests());
@@ -3476,6 +3554,14 @@ void Window::runSmokeTest(const QString &directory) {
         checks.append(Object{{"page", "media-review-integration"}, {"passed", false}, {"error", QString::fromUtf8(error.what())}});
     }
     resize(1440, 940);
+    // Capture WorkflowStudio & H3Workbench for visual layout inspection
+    openWorkflowStudio();
+    settle();
+    grab().save(directory + "/workflow-studio.png");
+    H3Workbench::saveConfig(store_, {{"studio_url", "http://127.0.0.1:17860/"}, {"auto_start", false}});
+    openH3Workbench();
+    settle();
+    grab().save(directory + "/h3-workbench.png");
     root_->setCurrentWidget(workspace_);
     showStage(0);
     settle();

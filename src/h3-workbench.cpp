@@ -197,40 +197,85 @@ H3Workbench::H3Workbench(Store &store, QWidget *parent)
     layout->setSpacing(0);
     auto *bar = new QWidget;
     bar->setObjectName("h3WorkbenchBar");
-    bar->setStyleSheet("QWidget#h3WorkbenchBar { background:#0F1117; border-bottom:1px solid #1C202B; }");
+    bar->setFixedHeight(56);
+    bar->setStyleSheet("QWidget#h3WorkbenchBar { background:#0F1117; border-bottom:1px solid #1E2230; }");
     auto *barLayout = new QHBoxLayout(bar);
-    barLayout->setContentsMargins(18, 10, 18, 10);
+    barLayout->setContentsMargins(18, 10, 156, 10);
+    barLayout->setSpacing(10);
     auto *back = new QPushButton("← 返回导演台");
     back->setProperty("chip", true);
+    back->setFixedHeight(32);
     back->setCursor(Qt::PointingHandCursor);
     auto *title = new QLabel("H3 / Tela 创作工作台");
-    title->setStyleSheet("font-family:'Segoe UI Variable Display','Noto Sans SC';font-size:15px;font-weight:700;color:#F5F4F0;");
+    title->setStyleSheet("font-family:'Segoe UI Variable Display','Microsoft YaHei UI';font-size:15px;font-weight:700;color:#FFFFFF;");
     endpointLabel_ = new QLabel;
-    endpointLabel_->setStyleSheet("font-family:'Cascadia Mono','Consolas';color:#8A8FA3;font-size:11px;background:#151822;border:1px solid #242938;border-radius:6px;padding:3px 8px;");
+    endpointLabel_->setStyleSheet("font-family:'Cascadia Mono','Consolas';color:#AEB4C7;font-size:11px;background:#141720;border:1px solid #262C3D;border-radius:6px;padding:4px 9px;");
     status_ = new QLabel("正在连接 H3 / Tela 服务...");
-    status_->setStyleSheet("color:#A4A8B8;font-size:12px;");
+    status_->setStyleSheet("color:#A4A8B8;font-size:12px;font-weight:500;");
     auto *reconnect = new QPushButton("重新连接");
     reconnect->setProperty("chip", true);
+    reconnect->setFixedHeight(32);
     reconnect->setCursor(Qt::PointingHandCursor);
     auto *config = new QPushButton("配置本地 / 服务器");
     config->setProperty("primary", true);
+    config->setFixedHeight(32);
     config->setCursor(Qt::PointingHandCursor);
 
     barLayout->addWidget(back);
-    barLayout->addSpacing(12);
     barLayout->addWidget(title);
-    barLayout->addSpacing(10);
     barLayout->addWidget(endpointLabel_);
     barLayout->addStretch();
     barLayout->addWidget(status_);
-    barLayout->addSpacing(8);
     barLayout->addWidget(reconnect);
     barLayout->addWidget(config);
     layout->addWidget(bar);
 
+    // ---- Empty/Offline Guidance Canvas (keeps top bar pinned at y=0 before WebView attaches) ----
+    placeholder_ = new QWidget(this);
+    placeholder_->setObjectName("h3Placeholder");
+    placeholder_->setStyleSheet("QWidget#h3Placeholder { background:#0A0B0F; }");
+    auto *phOuter = new QVBoxLayout(placeholder_);
+    phOuter->setContentsMargins(32, 32, 32, 32);
+    phOuter->addStretch(1);
+    auto *card = new QFrame(placeholder_);
+    card->setObjectName("panel");
+    card->setMaximumWidth(560);
+    auto *cardLayout = new QVBoxLayout(card);
+    cardLayout->setContentsMargins(28, 24, 28, 24);
+    cardLayout->setSpacing(12);
+    auto *eyebrow = new QLabel("HYBRID STUDIO · TELA / H3 WORKBENCH", card);
+    eyebrow->setObjectName("eyebrow");
+    auto *phTitle = new QLabel("等待连接本机或远程 H3 / Tela Studio", card);
+    phTitle->setObjectName("pageTitle");
+    placeholderStatus_ = new QLabel(
+        "可直接连接本机 Tela Studio（默认 http://127.0.0.1:17860/），或在「配置本地 / 服务器」中填写局域网/云端 GPU 节点地址。",
+        card);
+    placeholderStatus_->setObjectName("cardBody");
+    placeholderStatus_->setWordWrap(true);
+    auto *phActions = new QHBoxLayout;
+    phActions->setSpacing(10);
+    auto *phRetry = new QPushButton("重新检测并连接", card);
+    phRetry->setProperty("primary", true);
+    phRetry->setFixedHeight(34);
+    auto *phCfg = new QPushButton("配置本机 / 服务器地址", card);
+    phCfg->setFixedHeight(34);
+    phActions->addWidget(phRetry);
+    phActions->addWidget(phCfg);
+    phActions->addStretch();
+    cardLayout->addWidget(eyebrow);
+    cardLayout->addWidget(phTitle);
+    cardLayout->addWidget(placeholderStatus_);
+    cardLayout->addSpacing(4);
+    cardLayout->addLayout(phActions);
+    phOuter->addWidget(card, 0, Qt::AlignHCenter);
+    phOuter->addStretch(2);
+    layout->addWidget(placeholder_, 1);
+
     connect(back, &QPushButton::clicked, this, &H3Workbench::backRequested);
     connect(reconnect, &QPushButton::clicked, this, [this] { ensureServer(); });
     connect(config, &QPushButton::clicked, this, &H3Workbench::configureEndpoint);
+    connect(phRetry, &QPushButton::clicked, this, [this] { ensureServer(); });
+    connect(phCfg, &QPushButton::clicked, this, &H3Workbench::configureEndpoint);
 
     reloadConfig();
     ensureServer();
@@ -347,7 +392,9 @@ void H3Workbench::ensureServer() {
 void H3Workbench::openView() {
     const QString profileDir = QDir(store_.root()).filePath("webview/h3-workbench");
     QDir().mkpath(profileDir);
+    if (placeholder_) placeholder_->hide();
     if (view_) {
+        view_->show();
         view_->navigate(studioUrl_);
         return;
     }

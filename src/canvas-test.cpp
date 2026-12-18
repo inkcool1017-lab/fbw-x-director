@@ -303,7 +303,7 @@ void Window::runCanvasTests(const QString &directory) {
         checks.append(Object{{"name","自绘窗口最小化与恢复"},{"passed",minimized&&!isMinimized()}});
         RECT bounds;GetWindowRect(reinterpret_cast<HWND>(winId()),&bounds);
         MSG msg{};msg.hwnd=reinterpret_cast<HWND>(winId());msg.message=WM_NCHITTEST;
-        msg.lParam=MAKELPARAM(bounds.left+qRound(200*devicePixelRatioF()),bounds.top+qRound(18*devicePixelRatioF()));qintptr hit=0;
+        msg.lParam=MAKELPARAM(bounds.left+qRound(80*devicePixelRatioF()),bounds.top+qRound(18*devicePixelRatioF()));qintptr hit=0;
         bool drag=nativeEvent({},&msg,&hit)&&hit==HTCAPTION;
         msg.lParam=MAKELPARAM(bounds.left+1,bounds.top+1);bool resize=nativeEvent({},&msg,&hit)&&hit==HTTOPLEFT;
         checks.append(Object{{"name","背景拖动区域与边缘缩放命中检测"},{"passed",drag&&resize}});

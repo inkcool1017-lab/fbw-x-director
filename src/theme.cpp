@@ -125,8 +125,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
 QAbstractScrollArea::corner { background: transparent; border: 0; }
 
-QFrame#panel, QFrame#card { background: #141720; border: 1px solid #222736; border-radius: 12px; }
-QFrame#panel:hover, QFrame#card:hover { border-color: #31384D; }
+QFrame#panel, QFrame#card, QFrame#videoModelSelection { background: #141720; border: 1px solid #222736; border-radius: 12px; }
+QFrame#panel:hover, QFrame#card:hover, QFrame#videoModelSelection:hover { border-color: #31384D; }
 QFrame#railCard { background: #141720; border: 1px solid #1F2433; border-radius: 10px; }
 QFrame#railCard:hover { border-color: #2E354A; }
 QFrame#composer { background: #151822; border: 1px solid #2B3144; border-radius: 15px; }
@@ -198,13 +198,14 @@ QFrame#recordPane { background: #13161F; border: 1px solid #242938; border-radiu
 QString chatDocumentCss() {
     return QStringLiteral(
         "body{color:#F2F1EC;font-family:'Segoe UI Variable Text','Microsoft YaHei UI','Segoe UI';font-size:14px;font-weight:500;}"
-        "p{line-height:1.72;margin-top:6px;margin-bottom:10px;}"
+        "p{line-height:1.65;margin-top:8px;margin-bottom:12px;}"
         "a{color:#C4B5FF;text-decoration:none;font-weight:600;}"
-        "pre{white-space:pre-wrap;background:#141720;padding:12px 14px;border:1px solid #262B3A;border-radius:8px;}"
-        "code{font-family:'Cascadia Mono',Consolas;color:#DCD2FF;background:#1B1F2E;padding:1px 4px;border-radius:4px;}"
-        "h3{font-size:15px;font-weight:700;color:#FFFFFF;margin-top:16px;margin-bottom:8px;}"
-        "table{border-collapse:collapse;}td,th{padding:7px 8px;border-bottom:1px solid #222736;}"
-        "hr{color:#1E222F;background:#1E222F;height:1px;border:0;}");
+        "pre{white-space:pre-wrap;background:#141720;padding:10px 12px;border:1px solid #262B3A;border-radius:8px;}"
+        "code{font-family:'Cascadia Mono',Consolas;color:#DCD2FF;}"
+        "h2,h3{font-size:16px;font-weight:700;color:#FFFFFF;}"
+        "th{border-bottom:1px solid #2A2E38;}"
+        "td{border-bottom:1px solid #262A34;}"
+        "hr{color:#262A34;background:#262A34;}");
 }
 
 void install(QApplication &app) {

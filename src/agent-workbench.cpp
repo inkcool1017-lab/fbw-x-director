@@ -393,7 +393,8 @@ AgentWorkbench::AgentWorkbench(const QString &installation, const QString &dataR
     auto &state = *state_;
     state.layout->setContentsMargins(0,0,0,0); state.layout->setSpacing(0);
     auto header = new QFrame(this); header->setObjectName("workspaceHeader");
-    auto bar = new QHBoxLayout(header); bar->setContentsMargins(20,8,158,8);
+    header->setFixedHeight(56);
+    auto bar = new QHBoxLayout(header); bar->setContentsMargins(18,10,156,10);
     auto brand = new QLabel("FBW–X",header); brand->setObjectName("workspaceBrand"); bar->addWidget(brand);
     bar->addSpacing(12); bar->addWidget(new QLabel("Agent 工作区",header)); bar->addStretch();
     auto models = new QPushButton("模型库",header); bar->addWidget(models);
@@ -403,9 +404,9 @@ AgentWorkbench::AgentWorkbench(const QString &installation, const QString &dataR
     });
     const auto setAppearance=[header](bool dark) {
         header->setStyleSheet(dark?QStringLiteral(
-            "QFrame#workspaceHeader {background:#1c1c1c;border:0;border-bottom:1px solid #303030;}"
-            "QLabel {background:transparent;color:#efefef;} QFrame#workspaceHeader QPushButton {color:#d6d6d6;background:transparent;border:1px solid transparent;border-radius:6px;padding:5px 10px;}"
-            "QFrame#workspaceHeader QPushButton:hover {background:#343434;} QFrame#workspaceHeader QPushButton:focus {border-color:#9673da;}"):QString());
+            "QFrame#workspaceHeader {background:#0F1117;border:0;border-bottom:1px solid #1E2230;}"
+            "QLabel {background:transparent;color:#F5F4F0;} QFrame#workspaceHeader QPushButton {color:#CFD3E2;background:#161A25;border:1px solid #292F41;border-radius:8px;padding:5px 12px;}"
+            "QFrame#workspaceHeader QPushButton:hover {background:#202536;color:#FFFFFF;} QFrame#workspaceHeader QPushButton:focus {border-color:#8B6DFF;}"):QString());
     };
     setAppearance(true);
     state.productAction=[director,account,setAppearance](const QString &action){

@@ -19,9 +19,12 @@ class DialogFrame final : public QObject {
         header_ = new QWidget(dialog_);
         header_->setObjectName("dialogCaption");
         header_->setAutoFillBackground(true);
+        header_->setStyleSheet("QWidget#dialogCaption { background:#0F1117; border-bottom:1px solid #1E2230; }");
         title_ = new QLabel(header_);
         title_->setObjectName("dialogCaptionTitle");
-        title_->setStyleSheet("background:transparent;color:#252c25;font-size:13px;font-weight:500;");
+        title_->setStyleSheet(
+            "background:transparent;color:#E8E7E2;font-family:'Segoe UI Variable Text','Microsoft YaHei UI','Segoe UI';"
+            "font-size:12px;font-weight:600;");
         close_ = new QPushButton("×", header_);
         close_->setObjectName("dialogClose");
         close_->setAccessibleName("关闭");
@@ -29,8 +32,8 @@ class DialogFrame final : public QObject {
         close_->setFocusPolicy(Qt::NoFocus);
         close_->setStyleSheet(
             "QPushButton{background:transparent;border:0;border-radius:0;padding:0;min-height:0;"
-            "font-family:'Segoe UI';font-size:18px;color:#E8E7E3;}"
-            "QPushButton:hover{background:#E5484D;color:white;}");
+            "font-family:'Segoe UI';font-size:18px;color:#AEB4C7;}"
+            "QPushButton:hover{background:#D94854;color:#FFFFFF;}");
         connect(close_, &QPushButton::clicked, dialog_, &QDialog::close);
         reserveCaption();
         updateGeometry();

@@ -18,53 +18,98 @@ QString nodeStatusBadge(const QString &status) {
 WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     : QWidget(parent), store_(store) {
     setStyleSheet(R"(
-        QWidget#workflowStudio { background:#0A0B0F; color:#F2F1EC; }
+        QWidget#workflowStudio { background:#0A0B0F; color:#F5F4F0; }
+        QWidget#workflowStudioBar { background:#0F1117; border-bottom:1px solid #1E2230; }
     )");
     setObjectName("workflowStudio");
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(16, 12, 16, 14);
-    root->setSpacing(10);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
 
-    auto *bar = new QHBoxLayout;
-    auto *back = new QPushButton("返回导演台", this);
-    auto *title = new QLabel("FBW-X 工作流编排台 · 增量缓存 / 质检自愈 / 三模混合算力", this);
-    title->setStyleSheet("font-size:16px;font-weight:700;color:#F5F3EE;");
-    auto *importBtn = new QPushButton("导入工作流 JSON", this);
-    auto *exportBtn = new QPushButton("导出当前模板", this);
+    // ---- Unified 56px Top Chrome Bar (156px right reserve for frameless windowControls) ----
+    auto *headerBar = new QWidget(this);
+    headerBar->setObjectName("workflowStudioBar");
+    headerBar->setFixedHeight(56);
+    auto *bar = new QHBoxLayout(headerBar);
+    bar->setContentsMargins(18, 10, 156, 10);
+    bar->setSpacing(10);
+
+    auto *back = new QPushButton("← 返回导演台", headerBar);
+    back->setObjectName("workflowBackBtn");
+    back->setProperty("chip", true);
+    back->setFixedHeight(32);
+    back->setCursor(Qt::PointingHandCursor);
+
+    auto *title = new QLabel("FBW-X 工作流编排台", headerBar);
+    title->setStyleSheet("font-family:'Segoe UI Variable Display','Microsoft YaHei UI';font-size:15px;font-weight:700;color:#FFFFFF;");
+    auto *badge = new QLabel("增量缓存 · 质检自愈 · 三模混合算力", headerBar);
+    badge->setStyleSheet("color:#B7A4FF;font-size:11px;font-weight:600;background:rgba(139,109,255,0.14);border:1px solid rgba(139,109,255,0.30);border-radius:6px;padding:3px 9px;");
+
+    auto *importBtn = new QPushButton("导入工作流 JSON", headerBar);
+    importBtn->setObjectName("workflowImportBtn");
+    importBtn->setProperty("chip", true);
+    importBtn->setFixedHeight(32);
+    importBtn->setCursor(Qt::PointingHandCursor);
+
+    auto *exportBtn = new QPushButton("导出当前模板", headerBar);
+    exportBtn->setObjectName("workflowExportBtn");
+    exportBtn->setProperty("chip", true);
+    exportBtn->setFixedHeight(32);
+    exportBtn->setCursor(Qt::PointingHandCursor);
+
     bar->addWidget(back);
-    bar->addSpacing(10);
     bar->addWidget(title);
+    bar->addWidget(badge);
     bar->addStretch();
     bar->addWidget(importBtn);
     bar->addWidget(exportBtn);
-    root->addLayout(bar);
+    root->addWidget(headerBar);
 
-    auto *splitter = new QSplitter(Qt::Horizontal, this);
+    auto *bodyWrap = new QWidget(this);
+    auto *bodyLayout = new QVBoxLayout(bodyWrap);
+    bodyLayout->setContentsMargins(16, 14, 16, 16);
+    bodyLayout->setSpacing(12);
 
-    // ---- Left: Template Catalog ----
-    auto *leftPanel = new QWidget(splitter);
+    auto *splitter = new QSplitter(Qt::Horizontal, bodyWrap);
+    splitter->setHandleWidth(8);
+
+    // ---- Left: Template Catalog Card ----
+    auto *leftPanel = new QFrame(splitter);
+    leftPanel->setObjectName("panel");
+    leftPanel->setMinimumWidth(300);
     auto *leftLayout = new QVBoxLayout(leftPanel);
-    leftLayout->setContentsMargins(0, 0, 6, 0);
-    leftLayout->addWidget(new QLabel("行业 SOP 工作流模板", leftPanel));
+    leftLayout->setContentsMargins(14, 14, 14, 14);
+    leftLayout->setSpacing(10);
+    auto *leftHeading = new QLabel("行业 SOP 工作流模板", leftPanel);
+    leftHeading->setObjectName("sectionTitle");
+    leftLayout->addWidget(leftHeading);
     templateList_ = new QListWidget(leftPanel);
+    templateList_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    templateList_->setTextElideMode(Qt::ElideRight);
     leftLayout->addWidget(templateList_, 1);
     templateDesc_ = new QLabel(leftPanel);
     templateDesc_->setWordWrap(true);
-    templateDesc_->setStyleSheet("background:#1A1D26;padding:8px;border-radius:6px;color:#CFCBF5;");
+    templateDesc_->setStyleSheet("background:#11141D;border:1px solid #222736;padding:10px 12px;border-radius:8px;color:#CFCBF5;font-size:12px;line-height:1.5;");
     leftLayout->addWidget(templateDesc_);
 
-    // ---- Center: Run Controls + DAG Nodes ----
-    auto *centerPanel = new QWidget(splitter);
+    // ---- Center: Run Controls + DAG Nodes Card ----
+    auto *centerPanel = new QFrame(splitter);
+    centerPanel->setObjectName("panel");
     auto *centerLayout = new QVBoxLayout(centerPanel);
-    centerLayout->setContentsMargins(6, 0, 6, 0);
-    centerLayout->setSpacing(8);
+    centerLayout->setContentsMargins(16, 14, 16, 14);
+    centerLayout->setSpacing(10);
 
     auto *briefRow = new QHBoxLayout;
-    briefRow->addWidget(new QLabel("任务输入 / 剧本简报", centerPanel));
+    auto *briefHeading = new QLabel("任务输入 / 剧本简报", centerPanel);
+    briefHeading->setObjectName("sectionTitle");
+    briefRow->addWidget(briefHeading);
     briefRow->addStretch();
-    briefRow->addWidget(new QLabel("优先算力拓扑：", centerPanel));
+    auto *topoLabel = new QLabel("优先算力拓扑", centerPanel);
+    topoLabel->setObjectName("fieldLabel");
+    briefRow->addWidget(topoLabel);
     topologyPicker_ = new QComboBox(centerPanel);
+    topologyPicker_->setFixedHeight(32);
     topologyPicker_->addItem("自动混合路由（推荐）", "");
     topologyPicker_->addItem("优先在线模型 API", "online");
     topologyPicker_->addItem("优先本机免费引擎", "local");
@@ -78,10 +123,18 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     centerLayout->addWidget(briefInput_);
 
     auto *actionRow = new QHBoxLayout;
+    actionRow->setSpacing(8);
     runBtn_ = new QPushButton("一键启动工作流", centerPanel);
     runBtn_->setObjectName("primary");
+    runBtn_->setProperty("primary", true);
+    runBtn_->setFixedHeight(34);
+    runBtn_->setCursor(Qt::PointingHandCursor);
     approveBtn_ = new QPushButton("批准当前审核门禁", centerPanel);
+    approveBtn_->setFixedHeight(34);
+    approveBtn_->setCursor(Qt::PointingHandCursor);
     rerunBtn_ = new QPushButton("单点重跑选中节点（跳过缓存）", centerPanel);
+    rerunBtn_->setFixedHeight(34);
+    rerunBtn_->setCursor(Qt::PointingHandCursor);
     actionRow->addWidget(runBtn_);
     actionRow->addWidget(approveBtn_);
     actionRow->addWidget(rerunBtn_);
@@ -89,25 +142,34 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     centerLayout->addLayout(actionRow);
 
     runMetrics_ = new QLabel("选择左侧模板并点击「一键启动工作流」即可运行。", centerPanel);
-    runMetrics_->setStyleSheet("color:#9B96F0;font-weight:600;");
+    runMetrics_->setStyleSheet("color:#B7A4FF;font-size:12px;font-weight:600;padding:2px 2px;");
     centerLayout->addWidget(runMetrics_);
 
     nodeList_ = new QListWidget(centerPanel);
     centerLayout->addWidget(nodeList_, 1);
 
-    // ---- Right: Node Execution & QC Inspector ----
-    auto *rightPanel = new QWidget(splitter);
+    // ---- Right: Node Execution & QC Inspector Card ----
+    auto *rightPanel = new QFrame(splitter);
+    rightPanel->setObjectName("panel");
     auto *rightLayout = new QVBoxLayout(rightPanel);
-    rightLayout->setContentsMargins(6, 0, 0, 0);
-    rightLayout->addWidget(new QLabel("节点产出 / 质检评分 / 回退链详情", rightPanel));
+    rightLayout->setContentsMargins(14, 14, 14, 14);
+    rightLayout->setSpacing(10);
+    auto *rightHeading = new QLabel("节点产出 / 质检评分 / 回退链详情", rightPanel);
+    rightHeading->setObjectName("sectionTitle");
+    rightLayout->addWidget(rightHeading);
     nodeInspector_ = new QPlainTextEdit(rightPanel);
     nodeInspector_->setReadOnly(true);
+    nodeInspector_->setStyleSheet(
+        "QPlainTextEdit { background:#0E1118; border:1px solid #222736; border-radius:8px; padding:10px;"
+        "font-family:'Cascadia Mono','Consolas','Microsoft YaHei UI'; font-size:12px; color:#DCDCE6; }");
     rightLayout->addWidget(nodeInspector_, 1);
 
     splitter->setStretchFactor(0, 2);
     splitter->setStretchFactor(1, 3);
     splitter->setStretchFactor(2, 2);
-    root->addWidget(splitter, 1);
+    splitter->setSizes({330, 620, 440});
+    bodyLayout->addWidget(splitter, 1);
+    root->addWidget(bodyWrap, 1);
 
     connect(back, &QPushButton::clicked, this, &WorkflowStudio::backRequested);
     connect(templateList_, &QListWidget::currentRowChanged, this, [this](int) { loadSelectedTemplate(); });
@@ -119,10 +181,31 @@ WorkflowStudio::WorkflowStudio(Store &store, QWidget *parent)
     connect(nodeList_, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row < 0 || row >= nodeList_->count()) return;
         const QString nid = nodeList_->item(row)->data(Qt::UserRole).toString();
-        const Object detail{{"node_id", nid},
-                            {"state", activeRun_["node_states"].toObject()[nid]},
-                            {"output", activeRun_["node_outputs"].toObject()[nid]}};
-        nodeInspector_->setPlainText(QString::fromUtf8(json(detail, true)));
+        const auto runState = activeRun_["node_states"].toObject().value(nid);
+        const auto runOutput = activeRun_["node_outputs"].toObject().value(nid);
+        Object nodeSpec;
+        const int tplRow = templateList_->currentRow();
+        const auto wf = !activeRun_.isEmpty()
+                            ? activeRun_["workflow"].toObject()
+                            : (tplRow >= 0 && tplRow < templates_.size() ? templates_[tplRow].toObject() : Object{});
+        for (const auto &entry : wf["nodes"].toArray()) {
+            if (entry.toObject()["id"].toString() == nid) {
+                nodeSpec = entry.toObject();
+                break;
+            }
+        }
+        if (runState.isUndefined() || runState.isNull()) {
+            const Object detail{{"node_id", nid},
+                                {"status", "pending（待执行，点击「一键启动工作流」后产出实时质检与回退链）"},
+                                {"definition", nodeSpec}};
+            nodeInspector_->setPlainText(QString::fromUtf8(json(detail, true)));
+        } else {
+            const Object detail{{"node_id", nid},
+                                {"definition", nodeSpec},
+                                {"state", runState},
+                                {"output", runOutput}};
+            nodeInspector_->setPlainText(QString::fromUtf8(json(detail, true)));
+        }
     });
 
     reloadTemplates();

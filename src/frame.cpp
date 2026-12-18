@@ -1,5 +1,13 @@
 #include "window.h"
 #include "frame.h"
+#include <QAbstractButton>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QMenuBar>
+#include <QScrollBar>
+#include <QTabBar>
 #include <windows.h>
 #include <windowsx.h>
 #include <dwmapi.h>
@@ -200,7 +208,7 @@ void Window::changeEvent(QEvent *event) {
     if (windowButtons_) static_cast<WindowControls *>(windowButtons_)->synchronize();
 }
 bool Window::nativeEvent(const QByteArray &eventType, void *message, qintptr *result) {
-    if (ClientFrame::nativeEvent(this, message, result, 32,
+    if (ClientFrame::nativeEvent(this, message, result, 56,
                                  windowButtons_ ? QRect(windowButtons_->mapTo(this, QPoint()), windowButtons_->size()) : QRect(), true))
         return true;
     return QMainWindow::nativeEvent(eventType, message, result);
@@ -233,7 +241,8 @@ bool ClientFrame::nativeEvent(QWidget *window, void *message, qintptr *result,
         auto x = GET_X_LPARAM(msg->lParam) - rect.left, y = GET_Y_LPARAM(msg->lParam) - rect.top;
         auto w = rect.right - rect.left, h = rect.bottom - rect.top;
         const auto ratio = window->devicePixelRatioF();
-        if (controls.contains(QPoint(qFloor(x / ratio), qFloor(y / ratio))))
+        const QPoint local(qFloor(x / ratio), qFloor(y / ratio));
+        if (controls.contains(local))
             return false;
         int border = qRound(6 * ratio);
         if (resizable && !window->isMaximized()) {
@@ -260,6 +269,15 @@ bool ClientFrame::nativeEvent(QWidget *window, void *message, qintptr *result,
                 return true;
         }
         if (x >= 0 && x < w && y >= 0 && y < qRound(captionHeight * ratio)) {
+            // Never intercept clicks/hovers over interactive header controls.
+            for (QWidget *hit = window->childAt(local); hit && hit != window; hit = hit->parentWidget()) {
+                if (qobject_cast<QAbstractButton *>(hit) || qobject_cast<QComboBox *>(hit) ||
+                    qobject_cast<QLineEdit *>(hit) || qobject_cast<QAbstractSpinBox *>(hit) ||
+                    qobject_cast<QAbstractSlider *>(hit) || qobject_cast<QTabBar *>(hit) ||
+                    qobject_cast<QMenuBar *>(hit) || qobject_cast<QScrollBar *>(hit)) {
+                    return false;
+                }
+            }
             *result = HTCAPTION;
             return true;
         }

@@ -129,11 +129,12 @@ Object summarize(Store &store, const QString &projectId) {
             else ++succeededCalls;
 
             const QString unit = row["unit"].toString("CNY");
-            double cost = 0.0;
-            if (row["charged"].isDouble()) cost = row["charged"].toDouble();
-            else if (row["metered"].isDouble()) cost = row["metered"].toDouble();
-            else if (row["metered_estimate"].isDouble()) cost = row["metered_estimate"].toDouble();
-            else if (row["estimated"].isDouble()) cost = row["estimated"].toDouble();
+            double costMicros = 0.0;
+            if (row["charged"].isDouble()) costMicros = row["charged"].toDouble();
+            else if (row["metered"].isDouble()) costMicros = row["metered"].toDouble();
+            else if (row["metered_estimate"].isDouble()) costMicros = row["metered_estimate"].toDouble();
+            else if (row["estimated"].isDouble()) costMicros = row["estimated"].toDouble();
+            const double cost = costMicros / 1000000.0;
 
             const bool isLocalOwned = row["credential_owner"].toString() == "user" || state == "local";
             const QString dep = isLocalOwned ? QStringLiteral("local") : QStringLiteral("online");
@@ -370,13 +371,23 @@ Array runTests() {
         WorkflowEngine::startRun(store, pid, wf, {}, "online", exec);
         WorkflowEngine::startRun(store, pid, wf, {}, "online", exec);
 
+        // Also verify Billing::summarize micros -> currency conversion (9090000 micros == ¥9.09)
+        auto billedJob = store.enqueue(pid, "generation", {{"purpose", "video"}});
+        billedJob["status"] = "succeeded";
+        billedJob["billing"] = Object{{"schema", "desktop-api-cost/1"},
+                                      {"currency", "CNY"},
+                                      {"ledger_ref", "usage-micros-test"},
+                                      {"usage_cost_micros", 9090000},
+                                      {"state", "metered"}};
+        store.putJob(billedJob);
+
         const auto report = summarize(store, pid);
         const auto sum = report["summary"].toObject();
-        needLocal(sum["total_calls"].toInt() == 1, "执行调用次数统计错误");
+        needLocal(sum["total_calls"].toInt() == 2, "执行调用次数统计错误");
         needLocal(sum["cache_hits"].toInt() == 1, "缓存命中次数统计错误");
-        needLocal(sum["cost_cny"].toDouble() > 0.04 && sum["cost_cny"].toDouble() < 0.06,
-                  "在线线路单次价格估算错误");
-        needLocal(report["topology"].toObject()["online"].toInt() == 1, "拓扑分布统计错误");
+        needLocal(sum["cost_cny"].toDouble() > 9.10 && sum["cost_cny"].toDouble() < 9.20,
+                  "在线计费微元换算与单次价格估算错误");
+        needLocal(report["topology"].toObject()["online"].toInt() == 2, "拓扑分布统计错误");
         const auto csv = toCsv(report);
         needLocal(csv.contains("商业广告片 A") && csv.contains("成本统计测试流"), "CSV 导出内容不完整");
     });
